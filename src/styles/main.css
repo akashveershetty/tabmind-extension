@@ -1,0 +1,298 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom styles for TabMind extension */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  
+  body {
+    @apply bg-gray-50 text-gray-900;
+  }
+}
+
+@layer components {
+  .tab-card {
+    @apply bg-white rounded-lg shadow-sm border border-gray-200 p-3 hover:shadow-md transition-shadow duration-200;
+  }
+  
+  .tab-card:hover {
+    @apply border-blue-300;
+  }
+  
+  .tab-card.urgent {
+    @apply border-red-300 bg-red-50;
+  }
+  
+  .tab-card.high-priority {
+    @apply border-orange-300 bg-orange-50;
+  }
+  
+  .tab-card.medium-priority {
+    @apply border-yellow-300 bg-yellow-50;
+  }
+  
+  .category-header {
+    @apply flex items-center justify-between p-3 bg-white rounded-lg shadow-sm border border-gray-200 mb-2;
+  }
+  
+  .category-header.collapsed {
+    @apply mb-0;
+  }
+  
+  .tag {
+    @apply inline-flex items-center px-2 py-1 rounded-full text-xs font-medium;
+  }
+  
+  .tag.urgent {
+    @apply bg-red-100 text-red-800;
+  }
+  
+  .tag.important {
+    @apply bg-orange-100 text-orange-800;
+  }
+  
+  .tag.meeting {
+    @apply bg-blue-100 text-blue-800;
+  }
+  
+  .tag.deadline {
+    @apply bg-red-100 text-red-800;
+  }
+  
+  .tag.knowledge-building {
+    @apply bg-green-100 text-green-800;
+  }
+  
+  .tag.financial-planning {
+    @apply bg-lime-100 text-lime-800;
+  }
+  
+  .tag.family-planning {
+    @apply bg-orange-100 text-orange-800;
+  }
+  
+  .tag.reading {
+    @apply bg-indigo-100 text-indigo-800;
+  }
+  
+  .tag.project-work {
+    @apply bg-purple-100 text-purple-800;
+  }
+  
+  .tag.research {
+    @apply bg-cyan-100 text-cyan-800;
+  }
+  
+  .tag.shopping {
+    @apply bg-pink-100 text-pink-800;
+  }
+  
+  .tag.entertainment {
+    @apply bg-purple-100 text-purple-800;
+  }
+  
+  .mind-map-container {
+    @apply relative w-full h-full overflow-auto;
+  }
+  
+  .mind-map-node {
+    @apply relative;
+  }
+  
+  .mind-map-connection {
+    @apply absolute border-l-2 border-gray-300;
+  }
+  
+  .search-input {
+    @apply w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent;
+  }
+  
+  .filter-button {
+    @apply px-3 py-1 text-sm font-medium rounded-md transition-colors duration-200;
+  }
+  
+  .filter-button.active {
+    @apply bg-blue-500 text-white;
+  }
+  
+  .filter-button.inactive {
+    @apply bg-gray-200 text-gray-700 hover:bg-gray-300;
+  }
+  
+  .priority-indicator {
+    @apply w-3 h-3 rounded-full;
+  }
+  
+  .priority-indicator.high {
+    @apply bg-red-500;
+  }
+  
+  .priority-indicator.medium {
+    @apply bg-yellow-500;
+  }
+  
+  .priority-indicator.low {
+    @apply bg-green-500;
+  }
+  
+  .drag-handle {
+    @apply cursor-grab active:cursor-grabbing;
+  }
+  
+  .drag-handle:hover {
+    @apply opacity-70;
+  }
+  
+  .loading-spinner {
+    @apply animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500;
+  }
+  
+  .fade-in {
+    @apply animate-fade-in;
+  }
+  
+  .slide-up {
+    @apply animate-slide-up;
+  }
+  
+  .pulse-slow {
+    @apply animate-pulse-slow;
+  }
+}
+
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  
+  .text-shadow {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  }
+  
+  .backdrop-blur {
+    backdrop-filter: blur(8px);
+  }
+}
+
+/* Custom animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Drag and drop styles */
+.dragging {
+  @apply opacity-50 transform rotate-2 scale-105;
+}
+
+.drag-over {
+  @apply border-blue-400 bg-blue-50;
+}
+
+.drop-zone {
+  @apply border-2 border-dashed border-gray-300 rounded-lg p-4 text-center text-gray-500;
+}
+
+.drop-zone.active {
+  @apply border-blue-400 bg-blue-50 text-blue-600;
+}
+
+/* Mind map specific styles */
+.mind-map {
+  @apply relative;
+}
+
+.mind-map-branch {
+  @apply relative;
+}
+
+.mind-map-branch::before {
+  content: '';
+  @apply absolute left-0 top-1/2 w-4 h-0.5 bg-gray-300;
+  transform: translateY(-50%);
+}
+
+.mind-map-branch:first-child::before {
+  @apply hidden;
+}
+
+.mind-map-leaf {
+  @apply ml-6 relative;
+}
+
+.mind-map-leaf::before {
+  content: '';
+  @apply absolute -left-6 top-1/2 w-4 h-0.5 bg-gray-300;
+  transform: translateY(-50%);
+}
+
+.mind-map-leaf::after {
+  content: '';
+  @apply absolute -left-6 top-0 w-0.5 h-full bg-gray-300;
+}
+
+.mind-map-leaf:last-child::after {
+  @apply hidden;
+}
+
+/* Responsive design */
+@media (max-width: 640px) {
+  .tab-card {
+    @apply p-2;
+  }
+  
+  .category-header {
+    @apply p-2;
+  }
+  
+  .tag {
+    @apply px-1.5 py-0.5 text-xs;
+  }
+}
+
+/* Dark mode support (for future implementation) */
+@media (prefers-color-scheme: dark) {
+  .tab-card {
+    @apply bg-gray-800 border-gray-700 text-gray-100;
+  }
+  
+  .category-header {
+    @apply bg-gray-800 border-gray-700 text-gray-100;
+  }
+  
+  .search-input {
+    @apply bg-gray-800 border-gray-700 text-gray-100;
+  }
+}
