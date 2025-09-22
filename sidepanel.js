@@ -4,6 +4,7 @@ let categorizedTabs = [];
 let lastAnalyzedTime = null;
 let customCategories = [];
 let isSignedIn = false;
+let isSignUpMode = true; // true for signup, false for signin
 
 // DOM Elements
 const contentArea = document.getElementById('content-area');
@@ -11,7 +12,8 @@ const loadingState = document.getElementById('loading-state');
 const refreshAnalyzeBtn = document.getElementById('refresh-analyze-btn');
 const lastAnalyzed = document.getElementById('last-analyzed');
 const searchInput = document.getElementById('main-search');
-const signinSection = document.getElementById('signin-section');
+const signupBar = document.getElementById('signup-bar');
+const signupModal = document.getElementById('signup-modal');
 
 // Initialize
 document.addEventListener('DOMContentLoaded', function() {
@@ -23,11 +25,23 @@ function setupEventListeners() {
     refreshAnalyzeBtn.addEventListener('click', refreshAndAnalyze);
     searchInput.addEventListener('input', handleSearch);
     
-    // Sign in event listeners
-    document.getElementById('google-signin').addEventListener('click', signInWithGoogle);
-    document.getElementById('apple-signin').addEventListener('click', signInWithApple);
-    document.getElementById('signin-btn').addEventListener('click', signInWithEmail);
-    document.getElementById('signup-btn').addEventListener('click', signUpWithEmail);
+    // Modal event listeners
+    document.getElementById('open-signup-modal').addEventListener('click', openSignupModal);
+    document.getElementById('close-modal').addEventListener('click', closeSignupModal);
+    document.getElementById('toggle-mode').addEventListener('click', toggleSignupMode);
+    
+    // Sign up/in event listeners
+    document.getElementById('google-signup').addEventListener('click', signUpWithGoogle);
+    document.getElementById('apple-signup').addEventListener('click', signUpWithApple);
+    document.getElementById('modal-signup').addEventListener('click', signUpWithEmail);
+    document.getElementById('modal-signin').addEventListener('click', signInWithEmail);
+    
+    // Close modal when clicking overlay
+    signupModal.addEventListener('click', (e) => {
+        if (e.target === signupModal) {
+            closeSignupModal();
+        }
+    });
     
     // Load saved data
     loadSavedData();
@@ -96,64 +110,234 @@ function updateLastAnalyzedDisplay() {
     }
 }
 
-// Sign in functions
+// Modal functions
+function openSignupModal() {
+    signupModal.classList.add('show');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeSignupModal() {
+    signupModal.classList.remove('show');
+    document.body.style.overflow = 'auto';
+}
+
+function toggleSignupMode(e) {
+    e.preventDefault();
+    isSignUpMode = !isSignUpMode;
+    
+    const title = document.querySelector('.modal-title');
+    const googleBtn = document.getElementById('google-signup');
+    const appleBtn = document.getElementById('apple-signup');
+    const signupBtn = document.getElementById('modal-signup');
+    const signinBtn = document.getElementById('modal-signin');
+    const toggleLink = document.getElementById('toggle-mode');
+    
+    if (isSignUpMode) {
+        title.textContent = '🔐 Sign Up / Sign In';
+        googleBtn.innerHTML = '<span>🔵</span> Sign up with Google';
+        appleBtn.innerHTML = '<span>⚫</span> Sign up with Apple';
+        signupBtn.style.display = 'block';
+        signinBtn.style.display = 'none';
+        toggleLink.textContent = 'Already have an account? Sign In';
+    } else {
+        title.textContent = '🔐 Sign In';
+        googleBtn.innerHTML = '<span>🔵</span> Sign in with Google';
+        appleBtn.innerHTML = '<span>⚫</span> Sign in with Apple';
+        signupBtn.style.display = 'none';
+        signinBtn.style.display = 'block';
+        toggleLink.textContent = "Don't have an account? Sign Up";
+    }
+}
+
+// Sign up/in functions
+async function signUpWithGoogle() {
+    try {
+        console.log('Signing up with Google...');
+        
+        // Use Google Identity Services for OAuth
+        if (typeof google !== 'undefined' && google.accounts) {
+            const client = google.accounts.oauth2.initCodeClient({
+                client_id: 'YOUR_GOOGLE_CLIENT_ID', // Replace with actual client ID
+                scope: 'openid email profile',
+                ux_mode: 'popup',
+                callback: handleGoogleAuth
+            });
+            client.requestCode();
+        } else {
+            // Fallback for development
+            console.log('Google OAuth not available, using mock signup');
+            await mockGoogleSignup();
+        }
+    } catch (error) {
+        console.error('Google signup error:', error);
+        showError('Failed to sign up with Google');
+    }
+}
+
 async function signInWithGoogle() {
-    // Mock Google sign in
-    console.log('Signing in with Google...');
-    isSignedIn = true;
-    showSignedInState();
-    await loadTabsFromCloud();
+    try {
+        console.log('Signing in with Google...');
+        
+        if (typeof google !== 'undefined' && google.accounts) {
+            const client = google.accounts.oauth2.initCodeClient({
+                client_id: 'YOUR_GOOGLE_CLIENT_ID', // Replace with actual client ID
+                scope: 'openid email profile',
+                ux_mode: 'popup',
+                callback: handleGoogleAuth
+            });
+            client.requestCode();
+        } else {
+            await mockGoogleSignin();
+        }
+    } catch (error) {
+        console.error('Google signin error:', error);
+        showError('Failed to sign in with Google');
+    }
+}
+
+async function signUpWithApple() {
+    try {
+        console.log('Signing up with Apple...');
+        
+        // Apple Sign In implementation
+        if (typeof AppleID !== 'undefined') {
+            const data = await AppleID.auth.signIn();
+            handleAppleAuth(data);
+        } else {
+            // Fallback for development
+            await mockAppleSignup();
+        }
+    } catch (error) {
+        console.error('Apple signup error:', error);
+        showError('Failed to sign up with Apple');
+    }
 }
 
 async function signInWithApple() {
-    // Mock Apple sign in
-    console.log('Signing in with Apple...');
-    isSignedIn = true;
-    showSignedInState();
-    await loadTabsFromCloud();
-}
-
-async function signInWithEmail() {
-    const email = document.getElementById('signin-email').value;
-    const password = document.getElementById('signin-password').value;
-    
-    if (!email || !password) {
-        showError('Please enter email and password');
-        return;
+    try {
+        console.log('Signing in with Apple...');
+        
+        if (typeof AppleID !== 'undefined') {
+            const data = await AppleID.auth.signIn();
+            handleAppleAuth(data);
+        } else {
+            await mockAppleSignin();
+        }
+    } catch (error) {
+        console.error('Apple signin error:', error);
+        showError('Failed to sign in with Apple');
     }
-    
-    // Mock email sign in
-    console.log('Signing in with email:', email);
-    isSignedIn = true;
-    showSignedInState();
-    await loadTabsFromCloud();
 }
 
 async function signUpWithEmail() {
-    const email = document.getElementById('signin-email').value;
-    const password = document.getElementById('signin-password').value;
+    const email = document.getElementById('modal-email').value;
+    const password = document.getElementById('modal-password').value;
     
     if (!email || !password) {
         showError('Please enter email and password');
         return;
     }
     
-    // Mock email sign up
-    console.log('Signing up with email:', email);
+    try {
+        console.log('Signing up with email:', email);
+        
+        // Mock API call
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        isSignedIn = true;
+        closeSignupModal();
+        showSignedInState();
+        await loadTabsFromCloud();
+    } catch (error) {
+        console.error('Email signup error:', error);
+        showError('Failed to sign up with email');
+    }
+}
+
+async function signInWithEmail() {
+    const email = document.getElementById('modal-email').value;
+    const password = document.getElementById('modal-password').value;
+    
+    if (!email || !password) {
+        showError('Please enter email and password');
+        return;
+    }
+    
+    try {
+        console.log('Signing in with email:', email);
+        
+        // Mock API call
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        isSignedIn = true;
+        closeSignupModal();
+        showSignedInState();
+        await loadTabsFromCloud();
+    } catch (error) {
+        console.error('Email signin error:', error);
+        showError('Failed to sign in with email');
+    }
+}
+
+// OAuth handlers
+function handleGoogleAuth(response) {
+    console.log('Google auth response:', response);
+    // Process Google OAuth response
     isSignedIn = true;
+    closeSignupModal();
     showSignedInState();
+    loadTabsFromCloud();
+}
+
+function handleAppleAuth(data) {
+    console.log('Apple auth response:', data);
+    // Process Apple OAuth response
+    isSignedIn = true;
+    closeSignupModal();
+    showSignedInState();
+    loadTabsFromCloud();
+}
+
+// Mock functions for development
+async function mockGoogleSignup() {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    isSignedIn = true;
+    closeSignupModal();
+    showSignedInState();
+    await loadTabsFromCloud();
+}
+
+async function mockGoogleSignin() {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    isSignedIn = true;
+    closeSignupModal();
+    showSignedInState();
+    await loadTabsFromCloud();
+}
+
+async function mockAppleSignup() {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    isSignedIn = true;
+    closeSignupModal();
+    showSignedInState();
+    await loadTabsFromCloud();
+}
+
+async function mockAppleSignin() {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    isSignedIn = true;
+    closeSignupModal();
+    showSignedInState();
+    await loadTabsFromCloud();
 }
 
 function showSignedInState() {
-    signinSection.innerHTML = `
-        <div class="signin-box">
-            <div class="signin-header">
-                <div class="signin-icon">✅</div>
-                <div class="signin-title">Signed in successfully!</div>
-                <div class="signin-subtitle">Your tabs are being synced to the cloud</div>
-            </div>
-            <button class="btn btn-secondary" id="signout-btn">Sign Out</button>
+    signupBar.innerHTML = `
+        <div class="signup-text">
+            <span>✅</span>
+            <span>Signed in! Your tabs are synced to the cloud</span>
         </div>
+        <button class="signup-btn" id="signout-btn">Sign Out</button>
     `;
     
     document.getElementById('signout-btn').addEventListener('click', signOut);
@@ -161,42 +345,16 @@ function showSignedInState() {
 
 function signOut() {
     isSignedIn = false;
-    signinSection.innerHTML = `
-        <div class="signin-box">
-            <div class="signin-header">
-                <div class="signin-icon">🔐</div>
-                <div class="signin-title">Sign in to save your tabs</div>
-                <div class="signin-subtitle">Access your organized tabs from any device</div>
-            </div>
-            <div class="signin-buttons">
-                <button class="btn btn-google" id="google-signin">
-                    <span class="btn-icon">🔵</span>
-                    Sign in with Google
-                </button>
-                <button class="btn btn-apple" id="apple-signin">
-                    <span class="btn-icon">⚫</span>
-                    Sign in with Apple
-                </button>
-            </div>
-            <div class="signin-divider">
-                <span>or</span>
-            </div>
-            <div class="signin-form">
-                <input type="email" class="signin-input" placeholder="Email" id="signin-email">
-                <input type="password" class="signin-input" placeholder="Password" id="signin-password">
-                <div class="signin-form-buttons">
-                    <button class="btn btn-secondary" id="signin-btn">Sign In</button>
-                    <button class="btn btn-outline" id="signup-btn">Sign Up</button>
-                </div>
-            </div>
+    signupBar.innerHTML = `
+        <div class="signup-text">
+            <span>🔐</span>
+            <span>Sign up to save your tabs across devices</span>
         </div>
+        <button class="signup-btn" id="open-signup-modal">Sign Up</button>
     `;
     
-    // Re-attach event listeners
-    document.getElementById('google-signin').addEventListener('click', signInWithGoogle);
-    document.getElementById('apple-signin').addEventListener('click', signInWithApple);
-    document.getElementById('signin-btn').addEventListener('click', signInWithEmail);
-    document.getElementById('signup-btn').addEventListener('click', signUpWithEmail);
+    // Re-attach event listener
+    document.getElementById('open-signup-modal').addEventListener('click', openSignupModal);
 }
 
 // Cloud sync functions (mock)
