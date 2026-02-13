@@ -1,145 +1,97 @@
-# TabMind - AI Tab Organizer
+# TabMind: Hybrid AI Tab Organizer
+> **A local-first, privacy-centric tab manager.**
+> *Analyze by intent, run locally, sync nowhere.*
 
-A browser extension that helps users automatically organize their open tabs using AI-powered smart categorization and tagging, with a visual mind-map interface.
+![TabMind Demo](assets/screenshot_mockup.png)
 
-## Features
+## 🧠 The "Why" (Product Vision)
+**Problem:** Modern browsers suffer from "Context Clutter." Users keep 50+ tabs open not because they are hoarding, but because standard bookmarks lack *state*.
+**Solution:** TabMind is an **AI Agent** that sits in your side panel. It doesn't just "group" tabs; it understands your *intent* (e.g., "Learning React" vs. "Shopping for Shoes") and organizes your workspace instantly.
 
-- **AI-Powered Categorization**: Automatically groups tabs into categories (Work, Learning, Shopping, Parenting, Travel, etc.)
-- **Smart Tagging**: Assigns contextual tags like "Urgent", "Important", "Knowledge-Building", etc.
-- **Mind Map Interface**: Visual tree view with drag-and-drop support
-- **Tab Management**: Open, close, and organize tabs directly from the extension
-- **Search & Filter**: Find tabs by title, URL, domain, tags, or categories
-- **Persistent Storage**: Saves all data locally using IndexedDB
-- **Statistics**: View insights about your tab usage patterns
+**Strategic Differentiator:** Unlike other AI extensions that send your entire history to a cloud server, TabMind uses a **Hybrid Waterfall Architecture** to ensure privacy and zero-latency performance.
 
-## Installation
+---
 
-### Prerequisites
+## ✨ Features
+*   **🤖 Intent Recognition**: Uses Gemini Flash to categorize tabs by *goal* (Learning, Work, Shopping), not just domain.
+*   **⚡ Zero-Latency UI**: Optimistic local caching ensures immediate feedback (<100ms), lazy-loading AI only when necessary.
+*   **🔒 Privacy First**: 
+    *   **Local Processing**: Categorization rules run on-device first.
+    *   **Ephemeral AI**: URLs sent to LLMs are stateless and never trained on.
+    *   **Local Storage**: All project data lives in `IndexedDB`.
+*   **🛡️ Resilient Fallback**: A "Circuit Breaker" engine that instantly switches to heuristic rules if the AI API fails or rate-limits (429s).
+*   **🔄 Smart Re-Analysis**: "Memory" features that learn from your corrections.
 
-1. **Node.js**: Install Node.js (version 16 or higher)
-   - Download from [nodejs.org](https://nodejs.org/)
-   - Or install via Homebrew: `brew install node`
+---
 
-2. **Chrome Browser**: The extension works with Chrome and Chromium-based browsers
+## 📋 Prerequisites
+Before you begin, you'll need:
+1.  **Google Chrome** (Version 114+)
+2.  **Gemini API Key** (Free tier is sufficient)
+    *   *Note: OpenAI keys are also supported but Gemini is optimized for this architecture.*
+3.  **Node.js 18+** (For building from source)
 
-### Setup Instructions
+---
 
-1. **Clone or download this repository**
+## 🚀 Quick Setup
 
-2. **Install dependencies**:
-   ```bash
-   cd tabmind-extension
-   npm install
-   ```
+### Option 1: Load Unpacked (Developer Mode)
+1.  Clone this repository:
+    ```bash
+    git clone https://github.com/yourusername/tabmind-extension.git
+    ```
+2.  Install dependencies and build:
+    ```bash
+    npm install
+    npm run build
+    ```
+3.  Open Chrome and go to `chrome://extensions/`.
+4.  Enable **Developer mode** (top right).
+5.  Click **Load unpacked** and select the `dist/` folder.
 
-3. **Build the extension**:
-   ```bash
-   npm run build
-   ```
+---
 
-4. **Load the extension in Chrome**:
-   - Open Chrome and go to `chrome://extensions/`
-   - Enable "Developer mode" in the top right
-   - Click "Load unpacked" and select the `dist` folder
-   - The TabMind extension should now appear in your extensions list
+## 💡 How It Works (The Architecture)
+To achieve "Privacy + Speed," TabMind uses a 4-stage decision waterfall:
 
-## Usage
+1.  **Cache Hit (0ms)**: 
+    *   *Check*: "Have we seen `github.com` before?"
+    *   *Action*: Return stored category immediately.
+2.  **Heuristic Engine (10ms)**: 
+    *   *Check*: Does URL match regex patterns (e.g., `/product/`, `docs.google.com`)?
+    *   *Action*: Assign category locally (e.g., "Shopping", "Work").
+3.  **AI Analysis (Async)**: 
+    *   *Action*: Send batch of *unknown* title/URL pairs to Gemini Flash.
+    *   *Prompt*: "Analyze user intent based on page title. Group 'React Docs' and 'YouTube Tutorial' under 'Learning'."
+4.  **Fallback (Circuit Breaker)**: 
+    *   *Trigger*: API Timeout (>5s) or Rate Limit (429).
+    *   *Action*: Degrade gracefully to domain-based grouping so the user is never blocked.
 
-1. **Click the TabMind icon** in your browser toolbar
-2. **Click "Analyze Tabs"** to capture and categorize your open tabs
-3. **Use the mind map view** to see tabs organized by category
-4. **Drag and drop** tabs between categories to reorganize
-5. **Click tabs** to open them in your browser
-6. **Add notes** to tabs for personal reminders
-7. **Use search and filters** to find specific tabs quickly
+---
 
-## Demo Mode
+## 📄 Technical Details
+*   **Frontend**: React 18, TailwindCSS, Framer Motion (Side Panel).
+*   **State Management**: `useTabCategorization` hook with optimistic updates.
+*   **Persistence**: `IndexedDB` (via `idb` wrapper) for handling 1000+ tab records.
+*   **AI Model**: `gemini-1.5-flash` (Optimized for JSON output and low latency).
+*   **Build System**: Webpack 5 with hot-reloading support.
 
-The extension includes a demo mode with sample data for testing and demonstration purposes. Toggle "Demo" mode in the header to use sample tabs instead of your real browser tabs.
+## 🤝 Contributing
+Contributions are welcome! This project is a demonstration of **AI Product Engineering**—balancing user needs, technical constraints, and business logic.
 
-## Development
+1.  Fork the repo.
+2.  Create a feature branch (`git checkout -b feature/amazing-feature`).
+3.  Commit your changes.
+4.  Open a Pull Request.
 
-### Project Structure
+---
 
-```
-tabmind-extension/
-├── src/
-│   ├── components/          # React components
-│   ├── hooks/              # Custom React hooks
-│   ├── services/           # Business logic services
-│   ├── styles/             # CSS styles
-│   ├── background.js       # Extension background script
-│   ├── content.js          # Content script
-│   ├── popup.js            # Main popup entry point
-│   └── popup.html          # Popup HTML template
-├── icons/                  # Extension icons
-├── manifest.json           # Extension manifest
-├── package.json            # Dependencies and scripts
-├── webpack.config.js       # Webpack configuration
-└── tailwind.config.js      # Tailwind CSS configuration
-```
+## 🙏 Credits
+Built by **[Akash Veershetty]** as a portfolio piece for AI Product Leadership.
+*   Icons by [Lucide](https://lucide.dev/)
+*   LLM Power by [Google DeepMind](https://deepmind.google/technologies/gemini/)
 
-### Available Scripts
+---
 
-- `npm run build`: Build the extension for production
-- `npm run dev`: Build and watch for changes during development
-- `npm start`: Start development server (for testing)
-
-### Key Components
-
-- **App.js**: Main application component
-- **MindMapView.js**: Mind map visualization
-- **TabList.js**: List view of tabs
-- **Header.js**: Extension header with controls
-- **SearchBar.js**: Search functionality
-- **FilterPanel.js**: Filtering options
-
-### Services
-
-- **aiCategorization.js**: AI-powered categorization logic
-- **storageService.js**: IndexedDB storage management
-- **demoDataService.js**: Sample data for demonstration
-
-## Technical Details
-
-- **Manifest V3**: Uses the latest Chrome extension manifest
-- **React 18**: Modern React with hooks
-- **Tailwind CSS**: Utility-first CSS framework
-- **@dnd-kit**: Drag and drop functionality
-- **IndexedDB**: Client-side storage
-- **Chrome APIs**: Tabs, storage, and messaging APIs
-
-## Browser Compatibility
-
-- Chrome 88+
-- Edge 88+
-- Other Chromium-based browsers
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
-
-## License
-
-MIT License - see LICENSE file for details
-
-## Support
-
-For issues and questions:
-1. Check the GitHub issues page
-2. Create a new issue with detailed information
-3. Include browser version and extension version
-
-## Roadmap
-
-- [ ] Cloud sync support
-- [ ] Advanced AI categorization
-- [ ] Tab groups integration
-- [ ] Export/import functionality
-- [ ] Keyboard shortcuts
-- [ ] Dark mode support
-- [ ] Mobile companion app
+## 📜 License
+MIT License.
