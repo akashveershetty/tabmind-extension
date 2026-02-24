@@ -120,6 +120,9 @@ class LocalLLMService {
 
         const userContent = JSON.stringify({ id: tab.id, title: tab.title?.substring(0, 100), domain });
 
+        // NOTE: Do NOT set response_format: { type: 'json_object' } — Gemma 2B + WebLLM
+        // WASM grammar enforcement crashes with BindingError for that mode.
+        // We rely on prompt engineering + manual JSON extraction instead.
         const response = await this.engine.chat.completions.create({
             messages: safeMessages([
                 { role: 'system', content: systemPrompt },
@@ -127,14 +130,15 @@ class LocalLLMService {
             ]),
             temperature: 0.2,
             max_tokens: 150,
-            response_format: { type: 'json_object' }
         });
 
         const raw = response.choices?.[0]?.message?.content?.trim();
         if (!raw) throw new Error('[LocalLLM] Empty response for tab: ' + tab.id);
 
+        // Extract JSON object — model may wrap it in markdown fences or add extra text
         try {
-            const parsed = JSON.parse(raw);
+            const objectMatch = raw.match(/\{[\s\S]*\}/);
+            const parsed = JSON.parse(objectMatch ? objectMatch[0] : raw);
             return { id: tab.id, ...parsed };
         } catch (e) {
             console.warn('[LocalLLM] Failed to parse JSON for tab, using fallback:', raw);
@@ -223,14 +227,17 @@ Tabs:
 ${tabList}`;
 
         try {
+            // No response_format — Gemma 2B + WebLLM WASM crashes with json_object mode.
             const response = await this.engine.chat.completions.create({
                 messages: safeMessages([{ role: 'user', content: prompt }]),
                 temperature: 0.3,
                 max_tokens: 150,
-                response_format: { type: 'json_object' }
             });
             const raw = response.choices?.[0]?.message?.content?.trim();
-            return raw ? JSON.parse(raw) : null;
+            if (!raw) return null;
+            // Extract JSON object from free-form response
+            const objectMatch = raw.match(/\{[\s\S]*\}/);
+            return objectMatch ? JSON.parse(objectMatch[0]) : null;
         } catch (e) {
             console.warn('[LocalLLM] Group summary failed:', e.message);
             return null;
