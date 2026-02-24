@@ -1,286 +1,351 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
-import { arrayMove, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import Header from './Header';
-import SearchBar from './SearchBar';
-import FilterPanel from './FilterPanel';
-import MindMapView from './MindMapView';
-import TabList from './TabList';
-import StatisticsPanel from './StatisticsPanel';
+import ProjectList from './ProjectList';
+import ProjectDetail from './ProjectDetail';
 import LoadingSpinner from './LoadingSpinner';
+import AILoadingExperience from './AILoadingExperience';
+import ErrorBoundary from './ErrorBoundary';
 import { useTabManagement } from '../hooks/useTabManagement';
+import { useTabCategorization } from '../hooks/useTabCategorization';
 import { useStorage } from '../hooks/useStorage';
+import ProjectService from '../services/projectService';
 import DemoDataService from '../services/demoDataService';
+import { Toaster } from './ui/sonner';
+import { toast } from 'sonner';
+import ViewToggle from './ViewToggle';
+import AllTabsView from './AllTabsView';
+import analytics from '../services/analyticsService';
+// Local AI
+import localLLMService from '../services/localLLMService';
+import ModelDownload from './ModelDownload';
 
 const App = () => {
-  const [viewMode, setViewMode] = useState('mindmap'); // 'mindmap' or 'list'
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filters, setFilters] = useState({
-    category: 'all',
-    priority: 'all',
-    tags: []
-  });
+  const [activeProject, setActiveProject] = useState(null);
+  const [currentView, setCurrentView] = useState('groups');
   const [isLoading, setIsLoading] = useState(false);
-  const [activeId, setActiveId] = useState(null);
-  const [showStatistics, setShowStatistics] = useState(false);
   const [useDemoData, setUseDemoData] = useState(false);
 
-  const {
-    tabs,
-    categories,
-    tags,
-    statistics,
-    loadTabs,
-    saveTabs,
-    categorizeTabs,
-    openTab,
-    closeTab,
-    updateTab,
-    addNote,
-    searchTabs,
-    filterTabs
-  } = useTabManagement();
+  // Local AI state
+  const [localAIReady, setLocalAIReady] = useState(localLLMService.isReady);
+  const [showLocalAIModal, setShowLocalAIModal] = useState(false);
 
+  // Advanced Management State
+  const [isMergeMode, setIsMergeMode] = useState(false);
+  const [selectedProjectIds, setSelectedProjectIds] = useState([]);
+
+  // Hooks
+  const { captureTabs, tabs, saveTabs, loadTabs } = useTabManagement();
+  const { categorizeTabs, categorizedTabs, progress } = useTabCategorization();
   const { loadSettings, saveSettings } = useStorage();
+  const projectService = new ProjectService();
 
-  // Initialize app
+  const [openTabUrls, setOpenTabUrls] = useState(new Set());
+  const [projectListKey, setProjectListKey] = useState(0);
+
+
+
+  // Initialize and track open tabs
   useEffect(() => {
-    initializeApp();
+    const init = async () => {
+      setIsLoading(true);
+      try {
+        const settings = await loadSettings();
+        setUseDemoData(settings.useDemoData || false);
+        await updateOpenTabs();
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    init();
+
+    const handleTabUpdate = () => updateOpenTabs();
+    const handleMessage = (message) => {
+      if (message.action === 'db_blocked') {
+        toast.warning('Database upgrade blocked. Please close other TabMind windows.', {
+          duration: 10000,
+          id: 'db-blocked'
+        });
+      }
+    };
+
+    chrome.runtime.onMessage.addListener(handleMessage);
+    chrome.tabs.onUpdated.addListener(handleTabUpdate);
+    chrome.tabs.onRemoved.addListener(handleTabUpdate);
+    chrome.tabs.onActivated.addListener(handleTabUpdate);
+
+    return () => {
+      chrome.tabs.onUpdated.removeListener(handleTabUpdate);
+      chrome.tabs.onRemoved.removeListener(handleTabUpdate);
+      chrome.tabs.onActivated.removeListener(handleTabUpdate);
+    };
   }, []);
 
-  const initializeApp = async () => {
-    setIsLoading(true);
+  const updateOpenTabs = async () => {
     try {
-      // Load settings
-      const settings = await loadSettings();
-      setUseDemoData(settings.useDemoData || false);
-      setViewMode(settings.viewMode || 'mindmap');
-      
-      if (settings.useDemoData) {
-        // Use demo data for MVP demonstration
-        const demoService = new DemoDataService();
-        const demoTabs = demoService.getDemoTabs();
-        await saveTabs(demoTabs);
-      } else {
-        // Load real tabs
-        await loadTabs();
-      }
-    } catch (error) {
-      console.error('Error initializing app:', error);
-      // Fallback to demo data
-      const demoService = new DemoDataService();
-      const demoTabs = demoService.getDemoTabs();
-      await saveTabs(demoTabs);
-      setUseDemoData(true);
-    } finally {
-      setIsLoading(false);
+      const tabs = await chrome.tabs.query({});
+      const urls = new Set(tabs.map(t => t.url));
+      setOpenTabUrls(urls);
+    } catch (e) {
+      console.error("Failed to track open tabs", e);
     }
   };
 
-  // Handle tab capture and categorization
+  const refreshProjects = () => {
+    setProjectListKey(prev => prev + 1);
+  };
+
+  const handleLocalAIReady = () => {
+    setLocalAIReady(true);
+    setShowLocalAIModal(false);
+    analytics.track('local_ai_enabled');
+    toast.success('🧠 Local AI is ready! Your tabs will now be analyzed on-device.');
+  };
+
+  // V2: Direct categorization flow (no draft review step)
   const handleAnalyzeTabs = async () => {
+    console.log('[App] Starting V2 analysis...');
     setIsLoading(true);
+
     try {
+      let tabsToProcess = [];
       if (useDemoData) {
-        // Use demo data
         const demoService = new DemoDataService();
-        const demoTabs = demoService.getDemoTabs();
-        await saveTabs(demoTabs);
+        tabsToProcess = demoService.getDemoTabs();
       } else {
-        // Capture and categorize real tabs
-        await loadTabs();
-        const categorizedTabs = await categorizeTabs(tabs);
-        await saveTabs(categorizedTabs);
+        tabsToProcess = await captureTabs();
+      }
+
+      // Filter out tabs that are already in projects (Prevent Duplication)
+      const existingProjects = await projectService.getProjects();
+      const existingUrls = new Set();
+      existingProjects.forEach(p => {
+        // Skip "Uncategorized" or "General" projects from being considered "already organized"
+        // This allows users to re-run analysis on them easily
+        if (p.title === 'Uncategorized' || p.title === 'General') return;
+
+        p.tabs.forEach(t => existingUrls.add(t.url));
+      });
+
+      const newTabs = tabsToProcess.filter(t => !existingUrls.has(t.url));
+
+      if (newTabs.length === 0) {
+        toast.info('No new tabs to organize.');
+        setIsLoading(false);
+        return;
+      }
+
+      const results = await categorizeTabs(newTabs);
+
+      // Auto-save immediately — skip the draft review step
+      const tabsToSave = results || categorizedTabs;
+      if (tabsToSave && tabsToSave.length > 0) {
+        console.log('[App] Auto-saving organized tabs...');
+        await projectService.importCategoriesAsProjects(tabsToSave);
+        analytics.track('tabs_analyzed_v2', { tabCount: tabsToSave.length });
+        refreshProjects();
+        toast.success('Tabs successfully organized!');
       }
     } catch (error) {
-      console.error('Error analyzing tabs:', error);
+      console.error('[App] Analysis failed:', error);
+      toast.error(`Analysis failed: ${error.message}`);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Handle search
-  const handleSearch = useCallback((query) => {
-    setSearchQuery(query);
-  }, []);
 
-  // Handle filter changes
-  const handleFilterChange = useCallback((newFilters) => {
-    setFilters(newFilters);
-  }, []);
 
-  // Handle drag and drop
-  const handleDragStart = (event) => {
-    setActiveId(event.active.id);
-  };
-
-  const handleDragEnd = (event) => {
-    const { active, over } = event;
-    
-    if (active.id !== over?.id) {
-      // Handle tab reordering within categories
-      const oldIndex = tabs.findIndex(tab => tab.id === active.id);
-      const newIndex = tabs.findIndex(tab => tab.id === over.id);
-      
-      if (oldIndex !== -1 && newIndex !== -1) {
-        const newTabs = arrayMove(tabs, oldIndex, newIndex);
-        saveTabs(newTabs);
+  const handleResumeSession = async (project) => {
+    if (!project || !project.tabs) return;
+    setIsLoading(true);
+    try {
+      for (const tab of project.tabs) {
+        await chrome.tabs.create({ url: tab.url, active: false });
       }
+    } finally {
+      setIsLoading(false);
     }
-    
-    setActiveId(null);
   };
 
-  // Handle tab interactions
-  const handleTabClick = async (tabId) => {
+  const handleClearData = async () => {
     try {
-      await openTab(tabId);
-    } catch (error) {
-      console.error('Error opening tab:', error);
+      const storage = new (await import('../services/storageService')).default();
+      await storage.clearAllData();
+      refreshProjects();
+      analytics.track('clear_data');
+      toast.success('All data cleared');
+    } catch (e) {
+      console.error('Failed to clear data', e);
+      toast.error('Failed to clear data');
     }
   };
 
-  const handleTabClose = async (tabId) => {
+  // ... (Update/Merge handlers remain same) ...
+  const handleUpdateProject = async (project) => { /* ... */
     try {
-      await closeTab(tabId);
-    } catch (error) {
-      console.error('Error closing tab:', error);
-    }
+      await projectService.updateProject(project);
+      setActiveProject(project);
+      toast.success('Project saved');
+      refreshProjects();
+    } catch (e) { console.error(e); toast.error('Failed to save project'); }
   };
-
-  const handleTabUpdate = async (tabId, updates) => {
+  const handleUpdateTab = async (projectId, tabId, updates) => { /* ... */
     try {
-      await updateTab(tabId, updates);
-    } catch (error) {
-      console.error('Error updating tab:', error);
-    }
+      const updatedProject = await projectService.updateTabInProject(projectId, tabId, updates);
+      setActiveProject(updatedProject);
+      refreshProjects();
+    } catch (e) { console.error(e); toast.error('Failed to update tab'); }
   };
-
-  const handleAddNote = async (tabId, note) => {
+  const handleMergeProjects = async () => { /* ... */
+    if (selectedProjectIds.length < 2) return;
+    setIsLoading(true);
     try {
-      await addNote(tabId, note);
-    } catch (error) {
-      console.error('Error adding note:', error);
+      await projectService.mergeProjects(selectedProjectIds);
+      setIsMergeMode(false);
+      setSelectedProjectIds([]);
+      analytics.track('merge_projects', { count: selectedProjectIds.length });
+      toast.success('Projects merged!');
+      refreshProjects();
+    } catch (e) { console.error(e); toast.error('Failed to merge projects'); } finally { setIsLoading(false); }
+  };
+  const handleSplitTabs = async (tabIds) => { /* ... */
+    if (!activeProject) return;
+    setIsLoading(true);
+    try {
+      await projectService.splitProject(activeProject.id, tabIds);
+      setActiveProject(null);
+      analytics.track('split_project', { tabCount: tabIds.length });
+      toast.success('Project split successfully');
+      refreshProjects();
+    } catch (e) { console.error(e); toast.error('Failed to split project'); } finally { setIsLoading(false); }
+  };
+
+  const handleReanalyzeProject = async (projectId) => {
+    setIsLoading(true);
+    try {
+      const updated = await projectService.reanalyzeProject(projectId);
+      setActiveProject(updated);
+      analytics.track('reanalyze_project', { projectId });
+      toast.success('Project re-analyzed');
+      refreshProjects();
+    } catch (e) {
+      console.error(e);
+      toast.error('Re-analysis failed');
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  // Get filtered and searched tabs
-  const getFilteredTabs = () => {
-    let filteredTabs = tabs;
-
-    // Apply search filter
-    if (searchQuery) {
-      filteredTabs = searchTabs(filteredTabs, searchQuery);
+  const handleFeedback = async (projectId, isHelpful, comment = '') => {
+    try {
+      const storage = new (await import('../services/storageService')).default();
+      await storage.saveFeedback({
+        projectId,
+        isHelpful,
+        comment,
+        timestamp: Date.now(),
+        type: 'grouping_quality'
+      });
+      analytics.track('feedback_submitted', { projectId, isHelpful, hasComment: !!comment });
+    } catch (e) {
+      console.error('Failed to save feedback', e);
     }
-
-    // Apply category filter
-    if (filters.category !== 'all') {
-      filteredTabs = filteredTabs.filter(tab => tab.category === filters.category);
-    }
-
-    // Apply priority filter
-    if (filters.priority !== 'all') {
-      filteredTabs = filteredTabs.filter(tab => tab.priority === filters.priority);
-    }
-
-    // Apply tag filters
-    if (filters.tags.length > 0) {
-      filteredTabs = filteredTabs.filter(tab => 
-        filters.tags.some(tag => tab.tags.includes(tag))
-      );
-    }
-
-    return filteredTabs;
   };
 
-  const filteredTabs = getFilteredTabs();
-
-  // Save settings when they change
-  useEffect(() => {
-    saveSettings({
-      useDemoData,
-      viewMode,
-      filters
-    });
-  }, [useDemoData, viewMode, filters, saveSettings]);
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
-  }
 
   return (
-    <DndContext
-      collisionDetection={closestCenter}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-    >
-      <div className="h-full flex flex-col bg-gray-50">
-        <Header
-          onAnalyzeTabs={handleAnalyzeTabs}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          useDemoData={useDemoData}
-          onDemoDataToggle={setUseDemoData}
-          showStatistics={showStatistics}
-          onStatisticsToggle={setShowStatistics}
-        />
-        
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <SearchBar
-            searchQuery={searchQuery}
-            onSearchChange={handleSearch}
-          />
-          
-          <FilterPanel
-            filters={filters}
-            onFilterChange={handleFilterChange}
-            categories={categories}
-            tags={tags}
-          />
-          
-          <div className="flex-1 overflow-hidden">
-            {viewMode === 'mindmap' ? (
-              <MindMapView
-                tabs={filteredTabs}
-                categories={categories}
-                onTabClick={handleTabClick}
-                onTabClose={handleTabClose}
-                onTabUpdate={handleTabUpdate}
-                onAddNote={handleAddNote}
+    <ErrorBoundary>
+      <div className="h-full flex flex-col bg-gray-50 min-h-screen">
+        <Toaster position="top-center" />
+
+        {/* Local AI Download Modal (full-screen overlay) */}
+        {showLocalAIModal && (
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={(e) => e.target === e.currentTarget && setShowLocalAIModal(false)}
+          >
+            <div style={{ width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto' }}>
+              <ModelDownload
+                onReady={handleLocalAIReady}
+                onCancel={() => setShowLocalAIModal(false)}
               />
-            ) : (
-              <TabList
-                tabs={filteredTabs}
-                categories={categories}
-                onTabClick={handleTabClick}
-                onTabClose={handleTabClose}
-                onTabUpdate={handleTabUpdate}
-                onAddNote={handleAddNote}
-              />
-            )}
+            </div>
           </div>
-        </div>
-        
-        {showStatistics && (
-          <StatisticsPanel
-            statistics={statistics}
-            onClose={() => setShowStatistics(false)}
+        )}
+
+        {/* Header */}
+        {!activeProject && (
+          <Header
+            onAnalyzeTabs={handleAnalyzeTabs}
+            localAIReady={localAIReady}
+            onEnableLocalAI={() => setShowLocalAIModal(true)}
           />
         )}
-      </div>
-      
-      <DragOverlay>
-        {activeId ? (
-          <div className="opacity-50">
-            {/* Render dragged item */}
+
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-start pt-10 h-full flex-1 animate-in fade-in duration-300">
+            <AILoadingExperience progress={progress} />
           </div>
-        ) : null}
-      </DragOverlay>
-    </DndContext>
+        ) : (
+          <>
+            {!activeProject && (
+              <ViewToggle
+                currentView={currentView}
+                onViewChange={(view) => {
+                  setCurrentView(view);
+                  analytics.track('view_toggle', { view });
+                }}
+              />
+            )}
+
+            <div className="flex-1 overflow-y-auto relative">
+
+              {activeProject ? (
+                <ProjectDetail
+                  project={activeProject}
+                  onBack={() => { setActiveProject(null); analytics.track('project_back'); }}
+                  onResume={(p) => {
+                    handleResumeSession(p);
+                    analytics.track('resume_session', { projectId: p.id });
+                  }}
+                  onUpdateProject={handleUpdateProject}
+                  onUpdateTab={handleUpdateTab}
+                  onSplitTabs={handleSplitTabs}
+                  onReanalyze={handleReanalyzeProject}
+                  openTabUrls={openTabUrls}
+                  onFeedback={handleFeedback}
+                />
+              ) : (
+                currentView === 'groups' ? (
+                  <ProjectList
+                    key={projectListKey}
+                    onSelectProject={(p) => { setActiveProject(p); analytics.track('project_opened', { projectId: p.id }); }}
+                    onResumeSession={handleResumeSession}
+                    isMergeMode={isMergeMode}
+                    onToggleMergeMode={() => {
+                      setIsMergeMode(!isMergeMode);
+                      setSelectedProjectIds([]);
+                    }}
+                    selectedProjectIds={selectedProjectIds}
+                    onToggleProjectSelection={(id) => {
+                      setSelectedProjectIds(prev =>
+                        prev.includes(id) ? prev.filter(p => p !== id) : [...prev, id]
+                      );
+                    }}
+                    onMergeProjects={handleMergeProjects}
+                    onClearData={handleClearData}
+                    openTabUrls={openTabUrls}
+                    onAnalyzeTabs={handleAnalyzeTabs}
+                  />
+                ) : (
+                  <AllTabsView openTabUrls={openTabUrls} />
+                )
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </ErrorBoundary>
   );
 };
 
