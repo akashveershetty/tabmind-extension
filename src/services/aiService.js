@@ -1,8 +1,5 @@
 import { BATCH_CATEGORIZATION_PROMPT, PROJECT_ANALYSIS_PROMPT, MERGE_ANALYSIS_PROMPT, formatTabsForPrompt } from './prompts';
 import StorageService from './storageService';
-import ConfigService from './configService';
-import GeminiCloudService from './geminiCloudService';
-import OpenAIService from './openAIService';
 import RuleBasedService from './intelligentRuleBasedFallback';
 import emojiService from './emojiService';
 // Local LLM (On-Device) — feature/local-llm-edition
@@ -12,16 +9,13 @@ import threeStageLocalService from './threeStageLocalService';
 class AIService {
     constructor() {
         this.storage = new StorageService();
-        this.configService = new ConfigService();
-        this.cloudService = new GeminiCloudService();
-        this.openAIService = new OpenAIService();
         this.ruleBasedService = new RuleBasedService();
         // Local LLM references (singletons from feature/local-llm-edition)
         this.localLLM = localLLMService;
         this.localPipeline = threeStageLocalService;
     }
 
-    // No-op kept for API compatibility — Gemini Nano has been removed
+    // No-op kept for API compatibility
     async ensureCapabilitiesChecked() { }
 
     async _withTimeout(promise, ms = 20000, errorMsg = 'AI service timed out') {
@@ -31,7 +25,7 @@ class AIService {
         return Promise.race([promise, timeoutPromise]);
     }
 
-    // Circuit breaker for AI services
+    // Circuit breaker
     _markAiFailed() {
         this._aiFailureCount = (this._aiFailureCount || 0) + 1;
         this._lastAiFailure = Date.now();
@@ -47,109 +41,60 @@ class AIService {
     }
 
     async categorizeMultipleTabs(tabs) {
-        // ── GLOBAL SAFETY TIMEOUT ──
-        // Entire waterfall must complete within 45s, otherwise bail to rule-based fallback.
-        // This prevents an endless loading screen if all providers hang.
         const GLOBAL_TIMEOUT_MS = 45000;
-
         try {
             return await this._withTimeout(
                 this._categorizeMultipleTabsInner(tabs),
                 GLOBAL_TIMEOUT_MS,
-                'All AI providers timed out'
+                'AI timed out'
             );
         } catch (error) {
-            console.error(`[AI] ⏱️ Global timeout (${GLOBAL_TIMEOUT_MS}ms) exceeded. Falling back to rule-based.`, error.message);
+            console.error(`[AI] ⏱️ Global timeout. Falling back to rule-based.`, error.message);
             this._markAiFailed();
             const results = this.ruleBasedService.categorizeMultipleTabs(tabs);
-            return tabs.map(t => {
-                const match = results.find(r => r.id === t.id);
-                return match || t;
-            });
+            return tabs.map(t => results.find(r => r.id === t.id) || t);
         }
     }
 
     async _categorizeMultipleTabsInner(tabs) {
         console.log(`[AI] Categorizing ${tabs.length} tabs...`);
 
-        // Tier 0: Apply user corrections as instant rules (no AI needed)
+        // Tier 0: User corrections as instant rules (no model needed)
         const { categorized, remaining } = await this.applyCorrectionsAsRules(tabs);
         if (remaining.length === 0) return categorized;
 
-        // Circuit breaker: skip all AI if recent failures
+        // Circuit breaker: skip to rule-based if Local LLM keeps crashing
         if (!this._isAiHealthy()) {
-            console.log('[AI] ⚠️ AI circuit breaker tripped. Skipping directly to rule-based fallback.');
-            const fallbackResults = this.ruleBasedService.categorizeMultipleTabs(remaining);
-            const combined = [...categorized, ...fallbackResults];
-            const resultMap = new Map(combined.map(t => [t.id, t]));
-            return tabs.map(t => resultMap.get(t.id) || t);
+            console.log('[AI] ⚠️ Circuit breaker tripped. Using rule-based fallback.');
+            const fallback = this.ruleBasedService.categorizeMultipleTabs(remaining);
+            const combined = [...categorized, ...fallback];
+            const map = new Map(combined.map(t => [t.id, t]));
+            return tabs.map(t => map.get(t.id) || t);
         }
 
-        // ── TIER 1: Local On-Device LLM (Gemma 2B via WebLLM) ──────────────────
-        // Only runs if the user has already downloaded + initialized the model.
+        // ── TIER 1: Local On-Device LLM (Gemma 2B via WebLLM) ─────────────────
         if (this.localLLM.isReady) {
             try {
                 console.log(`[AI] ✅ Using Local Gemma 2B for ${remaining.length} tabs...`);
                 const { categorizedTabs } = await this.localPipeline.run(remaining);
                 const combined = [...categorized, ...categorizedTabs];
-                const resultMap = new Map(combined.map(t => [t.id, t]));
+                const map = new Map(combined.map(t => [t.id, t]));
                 console.log('[AI] ✅ Local LLM categorization succeeded.');
-                return tabs.map(t => resultMap.get(t.id) || t);
+                return tabs.map(t => map.get(t.id) || t);
             } catch (error) {
                 this._markAiFailed();
-                console.warn('[AI] ❌ Local LLM failed, falling through to cloud...', error.message);
+                console.warn('[AI] ❌ Local LLM failed, falling to rule-based...', error.message);
             }
         } else {
-            console.log('[AI] ⏭️ Local LLM not initialized (model not downloaded yet). Falling to cloud.');
+            console.log('[AI] ⏭️ Local LLM not ready (model not downloaded). Using rule-based fallback.');
         }
 
-        // Tier 2: Try OpenAI Cloud API (PRIMARY cloud provider)
-        const openAIAvailable = await this.openAIService.isAvailable();
-        if (openAIAvailable) {
-            try {
-                // console.log(`[AI] ✅ Using OpenAI Cloud API for ${remaining.length} tabs...`);
-                const systemPrompt = await this.getSystemPromptWithExamples();
-                const aiResults = await this._withTimeout(
-                    this.openAIService.categorizeTabs(remaining, systemPrompt),
-                    30000,
-                    'OpenAI Cloud API timed out'
-                );
-                // console.log('[AI] ✅ OpenAI Cloud categorization succeeded');
-                const combined = [...categorized, ...aiResults];
-                const resultMap = new Map(combined.map(t => [t.id, t]));
-                return tabs.map(t => resultMap.get(t.id) || t);
-            } catch (error) {
-                this._markAiFailed();
-                console.warn('[AI] ❌ OpenAI Cloud failed, trying Gemini Cloud...', error.message);
-            }
-        } else {
-            // console.log('[AI] ⏭️ Skipping OpenAI Cloud (no API key configured)');
-        }
-
-        // Tier 3: Try Gemini Cloud API (backup)
-        const cloudAvailable = await this.cloudService.isAvailable();
-        if (cloudAvailable) {
-            try {
-                // console.log(`[AI] ✅ Using Gemini Cloud API for ${remaining.length} tabs...`);
-                const aiResults = await this.cloudService.categorizeTabs(remaining);
-                // console.log('[AI] ✅ Gemini Cloud categorization succeeded');
-                const combined = [...categorized, ...aiResults];
-                const resultMap = new Map(combined.map(t => [t.id, t]));
-                return tabs.map(t => resultMap.get(t.id) || t);
-            } catch (error) {
-                this._markAiFailed();
-                console.warn('[AI] ❌ Gemini Cloud failed, using rule-based fallback...', error.message);
-            }
-        } else {
-            // console.log('[AI] ⏭️ Skipping Gemini Cloud (no API key configured)');
-        }
-
-        // Tier 4: Rule-based fallback (with consolidation)
-        console.log('[AI] ⚠️ Using rule-based fallback (no AI available)');
-        const fallbackResults = this.ruleBasedService.categorizeMultipleTabs(remaining);
-        const combined = [...categorized, ...fallbackResults];
-        const resultMap = new Map(combined.map(t => [t.id, t]));
-        return tabs.map(t => resultMap.get(t.id) || t);
+        // ── TIER 2: Rule-based fallback ─────────────────────────────────────────
+        console.log('[AI] ⚠️ Using rule-based fallback.');
+        const fallback = this.ruleBasedService.categorizeMultipleTabs(remaining);
+        const combined = [...categorized, ...fallback];
+        const map = new Map(combined.map(t => [t.id, t]));
+        return tabs.map(t => map.get(t.id) || t);
     }
 
     async applyCorrectionsAsRules(tabs) {
