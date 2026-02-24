@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import AICategorizationService from '../services/aiCategorizationService';
+import aiService from '../services/aiService'; // singleton — do NOT call new
 import StorageService from '../services/storageService';
 
 export const useTabManagement = () => {
@@ -9,7 +9,7 @@ export const useTabManagement = () => {
   const [statistics, setStatistics] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const aiService = new AICategorizationService();
+  // Singleton AIService — shares circuit-breaker state across all hooks
   const storageService = new StorageService();
 
   // Initialize storage
@@ -23,10 +23,10 @@ export const useTabManagement = () => {
     try {
       const loadedTabs = await storageService.loadTabs();
       setTabs(loadedTabs);
-      
+
       // Update categories and tags
       updateCategoriesAndTags(loadedTabs);
-      
+
       // Update statistics
       updateStatistics(loadedTabs);
     } catch (error) {
@@ -45,6 +45,35 @@ export const useTabManagement = () => {
       updateStatistics(tabsToSave);
     } catch (error) {
       console.error('Error saving tabs:', error);
+    }
+  }, []);
+
+  // Capture tabs from browser
+  const captureTabs = useCallback(async () => {
+    try {
+      // Add timeout to prevent hanging if background script doesn't respond
+      const responsePromise = chrome.runtime.sendMessage({ action: 'captureTabs' });
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Capture tabs timed out')), 5000)
+      );
+
+      const response = await Promise.race([responsePromise, timeoutPromise]);
+
+      if (response && response.success && response.tabs) {
+        return response.tabs;
+      }
+      return [];
+    } catch (error) {
+      console.error('Error capturing tabs:', error);
+      // Fallback to querying tabs directly if message fails (if possible in this context)
+      // Since this is a sidepanel, we might have permission to query directly?
+      // But let's just return empty for now or try direct query as backup
+      try {
+        const tabs = await chrome.tabs.query({});
+        return tabs;
+      } catch (e) {
+        return [];
+      }
     }
   }, []);
 
@@ -71,7 +100,7 @@ export const useTabManagement = () => {
         action: 'openTab',
         tabId: tabId
       });
-      
+
       if (!response.success) {
         throw new Error(response.error || 'Failed to open tab');
       }
@@ -89,7 +118,7 @@ export const useTabManagement = () => {
         action: 'closeTab',
         tabId: tabId
       });
-      
+
       if (!response.success) {
         throw new Error(response.error || 'Failed to close tab');
       }
@@ -111,7 +140,7 @@ export const useTabManagement = () => {
   const updateTab = useCallback(async (tabId, updates) => {
     try {
       setTabs(prevTabs => {
-        const newTabs = prevTabs.map(tab => 
+        const newTabs = prevTabs.map(tab =>
           tab.id === tabId ? { ...tab, ...updates } : tab
         );
         updateCategoriesAndTags(newTabs);
@@ -120,7 +149,7 @@ export const useTabManagement = () => {
       });
 
       // Save to storage
-      const updatedTabs = tabs.map(tab => 
+      const updatedTabs = tabs.map(tab =>
         tab.id === tabId ? { ...tab, ...updates } : tab
       );
       await storageService.saveTabs(updatedTabs);
@@ -143,9 +172,9 @@ export const useTabManagement = () => {
   // Search tabs
   const searchTabs = useCallback((tabsToSearch, query) => {
     if (!query.trim()) return tabsToSearch;
-    
+
     const searchTerm = query.toLowerCase();
-    return tabsToSearch.filter(tab => 
+    return tabsToSearch.filter(tab =>
       tab.title.toLowerCase().includes(searchTerm) ||
       tab.url.toLowerCase().includes(searchTerm) ||
       tab.domain.toLowerCase().includes(searchTerm) ||
@@ -171,7 +200,7 @@ export const useTabManagement = () => {
 
     // Tag filters
     if (filters.tags && filters.tags.length > 0) {
-      filtered = filtered.filter(tab => 
+      filtered = filtered.filter(tab =>
         filters.tags.some(tag => tab.tags.includes(tag))
       );
     }
@@ -205,7 +234,7 @@ export const useTabManagement = () => {
         if (!tagMap.has(tag)) {
           tagMap.set(tag, {
             id: tag,
-            name: tag.split('-').map(word => 
+            name: tag.split('-').map(word =>
               word.charAt(0).toUpperCase() + word.slice(1)
             ).join(' '),
             count: 0
@@ -262,7 +291,7 @@ export const useTabManagement = () => {
     if (mostCommonTag) {
       stats.mostCommonTag = {
         id: mostCommonTag.id,
-        name: mostCommonTag.id.split('-').map(word => 
+        name: mostCommonTag.id.split('-').map(word =>
           word.charAt(0).toUpperCase() + word.slice(1)
         ).join(' '),
         count: mostCommonTag.count
@@ -280,6 +309,7 @@ export const useTabManagement = () => {
     isLoading,
     loadTabs,
     saveTabs,
+    captureTabs,
     categorizeTabs,
     openTab,
     closeTab,
@@ -289,3 +319,4 @@ export const useTabManagement = () => {
     filterTabs
   };
 };
+
