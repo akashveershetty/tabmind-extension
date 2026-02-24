@@ -5,18 +5,13 @@ import pLimit from 'p-limit';
 
 /**
  * Base categorization system prompt for local Gemma 2B inference.
- * Will be enriched at runtime with learned user context by ContinuousLearningService.
+ * IMPORTANT: Keep this short — Gemma 2B has a 4096-token context window.
+ * Tab data + corrections are appended at runtime, so the base prompt must stay under ~150 tokens.
  */
-const BASE_CATEGORIZATION_PROMPT = `You are a browser tab categorization assistant running 100% on-device.
+const BASE_CATEGORIZATION_PROMPT = `Categorize this browser tab. Return ONLY JSON:
+{"id":<number>,"category":"<name>","emoji":"<emoji>","intent":"<research|work|entertainment|shopping|social|development|other>","confidence":"<high|medium|low>"}
+Rules: category=short specific group name, emoji=single emoji char, no markdown.`;
 
-For each tab, return ONLY valid JSON in this exact format:
-{"id": <number>, "category": "<Group Name>", "emoji": "<single emoji>", "intent": "<one of: research|work|entertainment|shopping|social|development|other>", "confidence": "<high|medium|low>"}
-
-Rules:
-- Use 4-8 meaningful, specific groups (not generic like "Other" or "Misc").
-- Group similar topics together aggressively. 
-- "emoji" must be a single relevant emoji character.
-- Respond ONLY with the JSON object — no markdown, no explanation.`;
 
 const ruleBasedService = new RuleBasedService();
 const CONCURRENCY = 3; // Process up to 3 tabs concurrently with local GPU

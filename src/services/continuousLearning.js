@@ -154,26 +154,37 @@ class ContinuousLearningService {
      * @returns {Promise<string>} - The fully enriched system prompt.
      */
     async buildEnrichedPrompt(basePrompt) {
+        // Gemma 2B has a 4096-token context window (~3000 chars safe budget).
+        // Tab data takes ~200 chars, base prompt ~300 chars → max ~400 chars for enrichment.
+        const MAX_ENRICHMENT_CHARS = 400;
+
         const [customInstructions, correctionExamples, negativeFeedback] = await Promise.all([
             this.getCustomInstructions(),
-            this.getCorrectionExamples(15),
-            this.getNegativeFeedbackExamples(5)
+            this.getCorrectionExamples(3),   // Only top-3 corrections (was 15)
+            this.getNegativeFeedbackExamples(2) // Only top-2 complaints (was 5)
         ]);
 
-        let enriched = basePrompt;
+        let enrichment = '';
 
         if (customInstructions) {
-            enriched += `\n\n## Custom Instructions from User:\n${customInstructions}`;
+            const snippet = customInstructions.substring(0, 150);
+            enrichment += `\nInstructions: ${snippet}`;
         }
         if (correctionExamples) {
-            enriched += correctionExamples;
+            enrichment += correctionExamples;
         }
         if (negativeFeedback) {
-            enriched += negativeFeedback;
+            enrichment += negativeFeedback;
         }
 
-        return enriched;
+        // Hard cap — never let enrichment overflow the model's context
+        if (enrichment.length > MAX_ENRICHMENT_CHARS) {
+            enrichment = enrichment.substring(0, MAX_ENRICHMENT_CHARS);
+        }
+
+        return basePrompt + enrichment;
     }
+
 
     // ─── STATS ────────────────────────────────────────────────────────────────
 
