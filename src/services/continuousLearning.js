@@ -177,9 +177,10 @@ class ContinuousLearningService {
             enrichment += negativeFeedback;
         }
 
-        // Hard cap — never let enrichment overflow the model's context
+        // Hard cap — truncate at the last complete line so we never send a broken half-rule
         if (enrichment.length > MAX_ENRICHMENT_CHARS) {
-            enrichment = enrichment.substring(0, MAX_ENRICHMENT_CHARS);
+            const cutoff = enrichment.lastIndexOf('\n', MAX_ENRICHMENT_CHARS);
+            enrichment = cutoff > 0 ? enrichment.substring(0, cutoff) : enrichment.substring(0, MAX_ENRICHMENT_CHARS);
         }
 
         return basePrompt + enrichment;

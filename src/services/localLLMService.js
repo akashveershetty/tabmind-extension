@@ -143,7 +143,7 @@ class LocalLLMService {
         });
 
         const batchPrompt = `${systemPrompt}
-Return a JSON array with one object per tab (same order):
+Return a JSON array with one object per tab:
 [{"id":<n>,"category":"<name>","emoji":"<emoji>","intent":"<type>","confidence":"<level>"},...]`;
 
         const response = await this.engine.chat.completions.create({
@@ -152,7 +152,7 @@ Return a JSON array with one object per tab (same order):
                 { role: 'user', content: JSON.stringify(payload) }
             ],
             temperature: 0.2,
-            max_tokens: tabs.length * 60, // ~60 tokens per tab result
+            max_tokens: tabs.length * 80, // 80 tokens/tab — long category names need headroom
         });
 
         const raw = response.choices?.[0]?.message?.content?.trim();
@@ -164,10 +164,14 @@ Return a JSON array with one object per tab (same order):
 
         const results = JSON.parse(arrayMatch[0]);
 
-        // Map results back by id, fill gaps with fallback
+        // Map results back by id — never trust positional indexing (model can reorder)
         const resultMap = new Map(results.map(r => [r.id, r]));
-        return tabs.map(t => resultMap.get(t.id) ?? {
-            id: t.id, category: 'General', emoji: '📂', intent: 'other', confidence: 'low'
+        return tabs.map(t => {
+            const r = resultMap.get(t.id);
+            if (r) return r;
+            // id mismatch (model hallucinated an id) — safe fallback
+            console.warn(`[LocalLLM] Batch result missing for tab id ${t.id}, using fallback`);
+            return { id: t.id, category: 'General', emoji: '📂', intent: 'other', confidence: 'low' };
         });
     }
 
@@ -182,12 +186,14 @@ Return a JSON array with one object per tab (same order):
     async generateGroupSummary(groupName, tabs) {
         if (!this.isReady || !this.engine) return null;
 
-        const tabList = tabs.map(t => `- ${t.title} (${t.url})`).join('\n');
-        const prompt = `You are a tab organization assistant. Given these browser tabs for the group "${groupName}", provide:
-1. A one-sentence summary of what the user is working on.
-2. A suggested next action.
+        // Titles only — URLs add no value the model can use AND inflate token count
+        const tabList = tabs
+            .slice(0, 10) // cap at 10 tabs — summaries don't need the full list
+            .map(t => `- ${t.title?.substring(0, 80) ?? 'Untitled'}`)
+            .join('\n');
 
-Respond ONLY with JSON: {"summary": "...", "nextStep": "..."}
+        const prompt = `Summarize these browser tabs in the group "${groupName}".
+Respond ONLY with JSON: {"summary": "<one sentence>", "nextStep": "<one action>"}
 
 Tabs:
 ${tabList}`;
@@ -196,7 +202,7 @@ ${tabList}`;
             const response = await this.engine.chat.completions.create({
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.3,
-                max_tokens: 200,
+                max_tokens: 150,
                 response_format: { type: 'json_object' }
             });
             const raw = response.choices?.[0]?.message?.content?.trim();

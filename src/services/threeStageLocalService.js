@@ -8,7 +8,7 @@ import RuleBasedService from './intelligentRuleBasedFallback';
  * IMPORTANT: Keep this short — Gemma 2B has a 4096-token context window.
  * Tab data + corrections are appended at runtime, so the base prompt must stay under ~150 tokens.
  */
-const BASE_CATEGORIZATION_PROMPT = `Categorize this browser tab. Return ONLY JSON:
+const BASE_CATEGORIZATION_PROMPT = `Categorize browser tabs. Return ONLY JSON:
 {"id":<number>,"category":"<name>","emoji":"<emoji>","intent":"<research|work|entertainment|shopping|social|development|other>","confidence":"<high|medium|low>"}
 Rules: category=short specific group name, emoji=single emoji char, no markdown.`;
 
