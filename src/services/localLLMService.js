@@ -8,6 +8,25 @@ import * as webllm from '@mlc-ai/web-llm';
 
 const MODEL_ID = 'gemma-2-2b-it-q4f32_1-MLC';
 
+/**
+ * WebLLM's WASM layer throws `BindingError: Cannot pass non-string to std::string`
+ * if ANY message content field is null, undefined, or not a string.
+ * This helper coerces every content to a guaranteed non-empty string and throws
+ * a readable JS error BEFORE touching WASM, so you get a useful stack trace.
+ */
+function safeMessages(messages) {
+    return messages.map((msg, i) => {
+        const content = msg.content == null ? '' : String(msg.content);
+        if (!content) {
+            throw new Error(
+                `[LocalLLM] Message at index ${i} (role="${msg.role}") has empty content. ` +
+                'This would cause a WebAssembly BindingError. Aborting inference.'
+            );
+        }
+        return { ...msg, content };
+    });
+}
+
 class LocalLLMService {
     constructor() {
         this.engine = null;
@@ -102,10 +121,10 @@ class LocalLLMService {
         const userContent = JSON.stringify({ id: tab.id, title: tab.title?.substring(0, 100), domain });
 
         const response = await this.engine.chat.completions.create({
-            messages: [
+            messages: safeMessages([
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userContent }
-            ],
+            ]),
             temperature: 0.2,
             max_tokens: 150,
             response_format: { type: 'json_object' }
@@ -136,21 +155,26 @@ class LocalLLMService {
         }
 
         // Slim payload — only what the model needs, titles trimmed to 80 chars
+        // Ensure every field is a string so JSON.stringify never produces null values
         const payload = tabs.map(t => {
-            let domain = t.url;
+            let domain = String(t.url || '');
             try { domain = new URL(t.url).hostname.replace('www.', ''); } catch (e) { }
-            return { id: t.id, title: t.title?.substring(0, 80) ?? '', domain };
+            return {
+                id: t.id,
+                title: String(t.title ?? '').substring(0, 80) || 'Untitled',
+                domain: domain || 'unknown'
+            };
         });
 
-        const batchPrompt = `${systemPrompt}
+        const batchPrompt = `${String(systemPrompt || '')}
 Return a JSON array with one object per tab:
 [{"id":<n>,"category":"<name>","emoji":"<emoji>","intent":"<type>","confidence":"<level>"},...]`;
 
         const response = await this.engine.chat.completions.create({
-            messages: [
+            messages: safeMessages([
                 { role: 'system', content: batchPrompt },
                 { role: 'user', content: JSON.stringify(payload) }
-            ],
+            ]),
             temperature: 0.2,
             max_tokens: tabs.length * 80, // 80 tokens/tab — long category names need headroom
         });
@@ -200,7 +224,7 @@ ${tabList}`;
 
         try {
             const response = await this.engine.chat.completions.create({
-                messages: [{ role: 'user', content: prompt }],
+                messages: safeMessages([{ role: 'user', content: prompt }]),
                 temperature: 0.3,
                 max_tokens: 150,
                 response_format: { type: 'json_object' }
