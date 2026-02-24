@@ -1,7 +1,7 @@
 import localLLMService from './localLLMService';
 import continuousLearning from './continuousLearning';
 import RuleBasedService from './intelligentRuleBasedFallback';
-import pLimit from 'p-limit';
+
 
 /**
  * Base categorization system prompt for local Gemma 2B inference.
@@ -12,51 +12,65 @@ const BASE_CATEGORIZATION_PROMPT = `Categorize this browser tab. Return ONLY JSO
 {"id":<number>,"category":"<name>","emoji":"<emoji>","intent":"<research|work|entertainment|shopping|social|development|other>","confidence":"<high|medium|low>"}
 Rules: category=short specific group name, emoji=single emoji char, no markdown.`;
 
-
 const ruleBasedService = new RuleBasedService();
-const CONCURRENCY = 3; // Process up to 3 tabs concurrently with local GPU
+
+// Tabs per model call — 15 tabs ≈ ~800 tokens, well within the 4096-token context window.
+// Adjust down if you see context overflow errors, up if you want fewer model calls.
+const BATCH_SIZE = 15;
 
 class ThreeStageLocalService {
 
     /**
-     * Stage 1: Analyze individual tabs for category + intent.
-     * Runs in parallel batches using the local Gemma 2B model.
-     * @param {Array} tabs - Raw tab objects from the browser.
-     * @param {Function} onProgress - Progressive UI update callback.
-     * @returns {Promise<Array>} - Tabs enriched with category, emoji, intent.
+     * Stage 1: Analyze tabs in token-aware batches.
+     * Each batch is a single model call — far more efficient than one call per tab.
+     * Falls back gracefully to rule-based on any per-tab or per-batch failure.
      */
     async stage1_categorize(tabs, onProgress) {
-        console.log(`[ThreeStage] Stage 1: Categorizing ${tabs.length} tabs locally...`);
+        console.log(`[ThreeStage] Stage 1: Categorizing ${tabs.length} tabs in batches of ${BATCH_SIZE}...`);
 
-        // Build the enriched prompt once for the whole batch (inject learned context)
         const enrichedPrompt = await continuousLearning.buildEnrichedPrompt(BASE_CATEGORIZATION_PROMPT);
 
-        const limiter = pLimit(CONCURRENCY);
         const results = [];
         let completed = 0;
 
-        await Promise.all(tabs.map(tab =>
-            limiter(async () => {
-                try {
-                    const result = await localLLMService.analyzeSingleTab(tab, enrichedPrompt);
+        // Split into chunks that fit within the token budget
+        for (let i = 0; i < tabs.length; i += BATCH_SIZE) {
+            const chunk = tabs.slice(i, i + BATCH_SIZE);
+            try {
+                console.log(`[ThreeStage] Batch ${Math.floor(i / BATCH_SIZE) + 1}: analyzing ${chunk.length} tabs...`);
+                const batchResults = await localLLMService.analyzeTabBatch(chunk, enrichedPrompt);
+
+                for (const result of batchResults) {
+                    // Find the original tab to merge with
+                    const tab = chunk.find(t => t.id === result.id) ?? chunk[batchResults.indexOf(result)];
                     const enriched = { ...tab, ...result, isDraft: false, source: 'local-llm' };
                     results.push(enriched);
                     completed++;
                     onProgress?.([enriched], completed, tabs.length);
-                } catch (error) {
-                    console.warn(`[ThreeStage] Stage 1 fallback for tab "${tab.title}":`, error.message);
-                    // Graceful per-tab fallback
-                    const fallback = ruleBasedService.getDraftCategory(tab);
-                    const enriched = { ...tab, ...fallback, isDraft: true, source: 'rule-based' };
-                    results.push(enriched);
-                    completed++;
-                    onProgress?.([enriched], completed, tabs.length);
                 }
-            })
-        ));
+            } catch (batchError) {
+                console.warn(`[ThreeStage] Batch failed, falling back per-tab:`, batchError.message);
+                // Per-tab fallback for this chunk so we never lose results
+                for (const tab of chunk) {
+                    try {
+                        const result = await localLLMService.analyzeSingleTab(tab, enrichedPrompt);
+                        const enriched = { ...tab, ...result, isDraft: false, source: 'local-llm' };
+                        results.push(enriched);
+                    } catch (tabError) {
+                        console.warn(`[ThreeStage] Per-tab fallback for "${tab.title}":`, tabError.message);
+                        const fallback = ruleBasedService.getDraftCategory(tab);
+                        results.push({ ...tab, ...fallback, isDraft: true, source: 'rule-based' });
+                    }
+                    completed++;
+                    onProgress?.([results[results.length - 1]], completed, tabs.length);
+                }
+            }
+        }
 
         return results;
     }
+
+
 
     /**
      * Stage 2: Group tabs by category, merge near-duplicates.

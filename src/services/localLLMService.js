@@ -124,6 +124,56 @@ class LocalLLMService {
     }
 
     /**
+     * Analyze a batch of tabs in a SINGLE model call.
+     * Much more efficient than one-call-per-tab: 20 tabs ≈ 900 tokens total.
+     * @param {Array} tabs - Array of { id, title, url }
+     * @param {string} systemPrompt - Combined system prompt
+     * @returns {Promise<Array>} - Array of { id, category, emoji, intent, confidence }
+     */
+    async analyzeTabBatch(tabs, systemPrompt) {
+        if (!this.isReady || !this.engine) {
+            throw new Error('[LocalLLM] Model not initialized.');
+        }
+
+        // Slim payload — only what the model needs, titles trimmed to 80 chars
+        const payload = tabs.map(t => {
+            let domain = t.url;
+            try { domain = new URL(t.url).hostname.replace('www.', ''); } catch (e) { }
+            return { id: t.id, title: t.title?.substring(0, 80) ?? '', domain };
+        });
+
+        const batchPrompt = `${systemPrompt}
+Return a JSON array with one object per tab (same order):
+[{"id":<n>,"category":"<name>","emoji":"<emoji>","intent":"<type>","confidence":"<level>"},...]`;
+
+        const response = await this.engine.chat.completions.create({
+            messages: [
+                { role: 'system', content: batchPrompt },
+                { role: 'user', content: JSON.stringify(payload) }
+            ],
+            temperature: 0.2,
+            max_tokens: tabs.length * 60, // ~60 tokens per tab result
+        });
+
+        const raw = response.choices?.[0]?.message?.content?.trim();
+        if (!raw) throw new Error('[LocalLLM] Empty batch response');
+
+        // Extract JSON array from response (model may wrap it in markdown)
+        const arrayMatch = raw.match(/\[[\s\S]*\]/);
+        if (!arrayMatch) throw new Error('[LocalLLM] No JSON array in batch response');
+
+        const results = JSON.parse(arrayMatch[0]);
+
+        // Map results back by id, fill gaps with fallback
+        const resultMap = new Map(results.map(r => [r.id, r]));
+        return tabs.map(t => resultMap.get(t.id) ?? {
+            id: t.id, category: 'General', emoji: '📂', intent: 'other', confidence: 'low'
+        });
+    }
+
+
+
+    /**
      * Generate a concise summary and next-step suggestion for a group of tabs.
      * @param {string} groupName - The category/project name.
      * @param {Array} tabs - Tabs in this group.
