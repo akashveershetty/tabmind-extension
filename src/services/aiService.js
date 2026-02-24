@@ -1,10 +1,10 @@
-import { BATCH_CATEGORIZATION_PROMPT, PROJECT_ANALYSIS_PROMPT, MERGE_ANALYSIS_PROMPT, formatTabsForPrompt } from './prompts';
 import StorageService from './storageService';
 import RuleBasedService from './intelligentRuleBasedFallback';
 import emojiService from './emojiService';
 // Local LLM (On-Device) — feature/local-llm-edition
 import localLLMService from './localLLMService';
 import threeStageLocalService from './threeStageLocalService';
+
 
 class AIService {
     constructor() {
@@ -41,7 +41,8 @@ class AIService {
     }
 
     async categorizeMultipleTabs(tabs) {
-        const GLOBAL_TIMEOUT_MS = 45000;
+        // 120s — batch inference can take 60-90s for 15 tabs on consumer GPU
+        const GLOBAL_TIMEOUT_MS = 120000;
         try {
             return await this._withTimeout(
                 this._categorizeMultipleTabsInner(tabs),
@@ -162,147 +163,12 @@ class AIService {
         }
     }
 
-    async getSystemPromptWithExamples() {
-        // Fetch recent corrections
-        let examplesText = "";
-        try {
-            const corrections = await this.storage.getCorrections('categorization', 20);
-            if (corrections.length > 0) {
-                examplesText = "\n\nUser Preferences (Follow these STRICTLY):\n";
-                corrections.forEach(c => {
-                    examplesText += `- Domains matching "${c.input}" belong to "${c.output}"\n`;
-                });
-            }
-        } catch (e) {
-            console.warn("Failed to load corrections", e);
-        }
-
-        // Incorporate user feedback
-        let feedbackText = "";
-        try {
-            const feedback = await this.storage.getFeedback(null, 20);
-            const negativeWithComments = feedback.filter(f => !f.isHelpful && f.comment && f.comment.trim());
-            if (negativeWithComments.length > 0) {
-                feedbackText = "\n\nPast user complaints about grouping (avoid these patterns):\n";
-                negativeWithComments.slice(0, 5).forEach(f => {
-                    feedbackText += `- "${f.comment}"\n`;
-                });
-            }
-        } catch (e) {
-            console.warn("Failed to load feedback", e);
-        }
-
-        // Try getting remote prompt first
-        const config = await this.configService.getPrompts();
-        if (config && config.categorizationPrompt) {
-            return `${config.categorizationPrompt}\n${examplesText}${feedbackText}`;
-        }
-
-        // Use centralized prompt
-        return BATCH_CATEGORIZATION_PROMPT + `\n${examplesText}\n${feedbackText}`;
-    }
-
-
-
-
-    async analyzeProject(projectPromise, context = 'default', instruction = '') {
-        // Support passing a promise (from ProjectService creation) or object
+    async analyzeProject(projectPromise) {
         const project = await Promise.resolve(projectPromise);
         if (!project || !project.tabs || project.tabs.length === 0) return project;
-
-        // ── GLOBAL SAFETY TIMEOUT ──
-        // Prevents endless loading on project analysis
-        try {
-            return await this._withTimeout(
-                this._analyzeProjectInner(project, context, instruction),
-                30000,
-                'Project analysis timed out'
-            );
-        } catch (error) {
-            console.error(`[AI] ⏱️ Project analysis global timeout. Using fallback.`, error.message);
-            this._markAiFailed();
-            return this.ruleBasedService.analyzeProjectFallback(project);
-        }
-    }
-
-    async _analyzeProjectInner(project, context, instruction) {
-
-        // Circuit breaker check
-        if (!this._isAiHealthy()) {
-            console.log('[AI] ⚠️ AI service previously failed/timed out. Skipping directly to fallback analysis.');
-            return this.ruleBasedService.analyzeProjectFallback(project);
-        }
-
-        console.log(`[AI] Analyzing project "${project.title}" (${project.tabs.length} tabs) [Context: ${context}]`);
-
-        // Select prompt template based on context
-        let template = await this.getAnalysisPrompt();
-        if (context === 'merge') {
-            template = MERGE_ANALYSIS_PROMPT;
-        }
-
-        // Prepare the enhanced prompt with placeholders filled
-        const tabsList = formatTabsForPrompt(project.tabs);
-        const filledPrompt = template
-            .replace('{category}', project.title)
-            .replace('{intent}', project.intent || 'Project')
-            .replace('{instruction}', instruction || 'User merged groups manually.')
-            .replace('{tabs_list}', tabsList);
-
-        // Tier 1: Try OpenAI Cloud API (PRIMARY cloud provider)
-        const openAIAvailable = await this.openAIService.isAvailable();
-        if (openAIAvailable) {
-            try {
-                console.log('[AI] ✅ Generating analysis with OpenAI Cloud API...');
-                const analysis = await this._withTimeout(
-                    this.openAIService.analyzeProject(project, filledPrompt),
-                    15000,
-                    'OpenAI Cloud analysis timed out'
-                );
-                // console.log('[AI] ✅ OpenAI Cloud analysis succeeded');
-                return { ...project, ...analysis };
-            } catch (error) {
-                this._markAiFailed();
-                console.warn('[AI] ❌ OpenAI Cloud analysis failed, trying Gemini Cloud...', error.message);
-            }
-        } else {
-            console.log('[AI] ⏭️ Skipping OpenAI Cloud analysis (no API key)');
-        }
-
-        // Tier 2: Try Gemini Cloud API (backup)
-        const cloudAvailable = await this.cloudService.isAvailable();
-        if (cloudAvailable) {
-            try {
-                // console.log('[AI] ✅ Generating analysis with Gemini Cloud API...');
-                const analysis = await this.cloudService.analyzeProject(project, filledPrompt);
-                // console.log('[AI] ✅ Gemini Cloud analysis succeeded');
-                return { ...project, ...analysis };
-            } catch (error) {
-                this._markAiFailed();
-                console.warn('[AI] ❌ Gemini Cloud analysis failed, using fallback...', error.message);
-            }
-        } else {
-            console.log('[AI] ⏭️ Skipping Gemini Cloud analysis (no API key)');
-        }
-
-        // Tier 3: Rule-based fallback
-        console.log('[AI] ⚠️ Using fallback analysis for "' + project.title + '"');
+        // Rule-based fallback only — cloud providers removed
         return this.ruleBasedService.analyzeProjectFallback(project);
     }
-
-    async getAnalysisPrompt() {
-        // Try remote prompt first
-        const config = await this.configService.getPrompts();
-        if (config && config.analysisPrompt) {
-            return config.analysisPrompt;
-        }
-
-        // Use centralized prompt
-        return PROJECT_ANALYSIS_PROMPT;
-    }
-
-
-
 
 }
 

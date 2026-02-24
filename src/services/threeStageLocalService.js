@@ -99,25 +99,17 @@ class ThreeStageLocalService {
      */
     async stage3_summarize(groups, onGroupSummary) {
         console.log('[ThreeStage] Stage 3: Generating group summaries...');
-        const groupNames = Object.keys(groups);
-        const limiter = pLimit(2); // Summaries are heavier, throttle more
-
-        await Promise.all(groupNames.map(name =>
-            limiter(async () => {
-                try {
-                    const group = groups[name];
-                    // Only summarize groups with 2+ tabs — single tabs are self-explanatory
-                    if (group.tabs.length < 2) return;
-
-                    const result = await localLLMService.generateGroupSummary(name, group.tabs);
-                    if (result) {
-                        onGroupSummary?.(name, result);
-                    }
-                } catch (error) {
-                    console.warn(`[ThreeStage] Stage 3 summary failed for "${name}":`, error.message);
-                }
-            })
-        ));
+        // Sequential — stage 3 runs in the background, no concurrency limiter needed
+        for (const name of Object.keys(groups)) {
+            try {
+                const group = groups[name];
+                if (group.tabs.length < 2) continue;
+                const result = await localLLMService.generateGroupSummary(name, group.tabs);
+                if (result) onGroupSummary?.(name, result);
+            } catch (error) {
+                console.warn(`[ThreeStage] Stage 3 summary failed for "${name}":`, error.message);
+            }
+        }
     }
 
     /**
