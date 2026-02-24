@@ -27,9 +27,10 @@ export function useTabCategorization(apiKey) {
 
         // Step 2: Initialize AI service (lazy-loaded for code-splitting)
         if (!aiServiceRef.current) {
-            const { default: AIService } = await import('../services/aiService');
-            aiServiceRef.current = new AIService();
+            const { default: aiService } = await import('../services/aiService');
+            aiServiceRef.current = aiService; // singleton — never call new AIService()
         }
+
 
 
         try {

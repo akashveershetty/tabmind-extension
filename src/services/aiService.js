@@ -25,16 +25,35 @@ class AIService {
         return Promise.race([promise, timeoutPromise]);
     }
 
-    // Circuit breaker
-    _markAiFailed() {
-        this._aiFailureCount = (this._aiFailureCount || 0) + 1;
-        this._lastAiFailure = Date.now();
-        console.log(`[AI] Failure detected. Count: ${this._aiFailureCount}`);
+    // Circuit breaker — persisted to chrome.storage.session so it survives panel reloads
+    async _markAiFailed() {
+        const prev = await this._getCBState();
+        const next = {
+            count: (prev.count || 0) + 1,
+            lastFailure: Date.now()
+        };
+        console.log(`[AI] Failure detected. Count: ${next.count}`);
+        try {
+            await chrome.storage.session.set({ __cb: next });
+        } catch (e) {
+            // session storage unavailable (e.g. unit tests) — keep in memory as fallback
+            this.__cbMem = next;
+        }
     }
 
-    _isAiHealthy() {
+    async _getCBState() {
+        try {
+            const data = await chrome.storage.session.get('__cb');
+            return data.__cb || {};
+        } catch (e) {
+            return this.__cbMem || {};
+        }
+    }
+
+    async _isAiHealthy() {
+        const { count = 0, lastFailure = 0 } = await this._getCBState();
         // If 3+ failures in last 5 minutes, consider it unhealthy to prevent further hangs
-        if (this._aiFailureCount >= 3 && (Date.now() - this._lastAiFailure) < 5 * 60 * 1000) {
+        if (count >= 3 && (Date.now() - lastFailure) < 5 * 60 * 1000) {
             return false;
         }
         return true;
@@ -51,7 +70,7 @@ class AIService {
             );
         } catch (error) {
             console.error(`[AI] ⏱️ Global timeout. Falling back to rule-based.`, error.message);
-            this._markAiFailed();
+            await this._markAiFailed();
             const results = this.ruleBasedService.categorizeMultipleTabs(tabs);
             return tabs.map(t => results.find(r => r.id === t.id) || t);
         }
@@ -65,7 +84,7 @@ class AIService {
         if (remaining.length === 0) return categorized;
 
         // Circuit breaker: skip to rule-based if Local LLM keeps crashing
-        if (!this._isAiHealthy()) {
+        if (!await this._isAiHealthy()) {
             console.log('[AI] ⚠️ Circuit breaker tripped. Using rule-based fallback.');
             const fallback = this.ruleBasedService.categorizeMultipleTabs(remaining);
             const combined = [...categorized, ...fallback];
@@ -83,7 +102,7 @@ class AIService {
                 console.log('[AI] ✅ Local LLM categorization succeeded.');
                 return tabs.map(t => map.get(t.id) || t);
             } catch (error) {
-                this._markAiFailed();
+                await this._markAiFailed();
                 console.warn('[AI] ❌ Local LLM failed, falling to rule-based...', error.message);
             }
         } else {
@@ -172,4 +191,5 @@ class AIService {
 
 }
 
-export default AIService;
+// Singleton — one instance per JS runtime, preserving in-memory circuit breaker state
+export default new AIService();
