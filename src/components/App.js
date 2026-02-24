@@ -28,6 +28,7 @@ const App = () => {
   // Local AI state
   const [localAIReady, setLocalAIReady] = useState(localLLMService.isReady);
   const [showLocalAIModal, setShowLocalAIModal] = useState(false);
+  const [localAILoading, setLocalAILoading] = useState(false);
 
   // Advanced Management State
   const [isMergeMode, setIsMergeMode] = useState(false);
@@ -57,6 +58,28 @@ const App = () => {
       }
     };
     init();
+
+    // ── Auto-warm Local LLM if model already cached ─────────────────────────
+    // After the first download, the model lives in browser Cache Storage.
+    // We silently re-initialize the engine each session so the user doesn't
+    // have to manually trigger it again.
+    (async () => {
+      if (localLLMService.isReady) return; // already up
+      const cached = await localLLMService.constructor.isModelCached();
+      if (!cached) return;  // model not downloaded yet — wait for manual trigger
+
+      console.log('[App] Model found in cache — auto-initializing Local LLM...');
+      setLocalAILoading(true);
+      try {
+        await localLLMService.initialize();
+        setLocalAIReady(true);
+        console.log('[App] ✅ Local LLM auto-initialized from cache.');
+      } catch (e) {
+        console.warn('[App] Local LLM auto-init failed (will need manual trigger):', e.message);
+      } finally {
+        setLocalAILoading(false);
+      }
+    })();
 
     const handleTabUpdate = () => updateOpenTabs();
     const handleMessage = (message) => {
@@ -278,6 +301,7 @@ const App = () => {
           <Header
             onAnalyzeTabs={handleAnalyzeTabs}
             localAIReady={localAIReady}
+            localAILoading={localAILoading}
             onEnableLocalAI={() => setShowLocalAIModal(true)}
           />
         )}
