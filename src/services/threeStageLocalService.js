@@ -4,26 +4,56 @@ import RuleBasedService from './intelligentRuleBasedFallback';
 
 
 /**
- * Base categorization system prompt for local Gemma 2B inference.
- * Includes few-shot examples so Gemma 2B understands goal-oriented naming.
- * Keep under ~500 tokens — tab payload is appended at runtime.
+ * Fixed category vocabulary — Gemma 2B is reliable at classification (pick from a list)
+ * but unreliable at free-form naming (invents a unique category per tab).
+ * Constraining to 10 buckets guarantees Stage 2 groups ~24 tabs into ≤10 groups.
  */
-const BASE_CATEGORIZATION_PROMPT = `You categorize browser tabs by what the user is trying to accomplish.
-Return a JSON array — one object per tab.
-Format: {"id":<number>,"category":"<2-4 word goal name>","emoji":"<emoji>","intent":"<research|work|entertainment|social|development>","confidence":"<high|medium|low>"}
+const CATEGORIES = [
+    'AI & Development',
+    'Work & Productivity',
+    'Learning & Research',
+    'Finance & Investing',
+    'Shopping',
+    'Entertainment',
+    'Health & Wellness',
+    'Travel & Planning',
+    'Social & Communication',
+    'General',
+];
 
-RULES:
-- category = user's GOAL, not the website (e.g. "AI API Setup" not "OpenAI", "Tax Filing" not "CRA")
-- Be specific: "React Debugging" not "Coding", "Trip Planning" not "Travel"
-- emoji = single relevant emoji character only
-- Return ONLY the JSON array, no markdown, no extra text
+/** Hardcoded emoji per category — never rely on the model for emoji accuracy. */
+const CATEGORY_EMOJIS = {
+    'AI & Development': '⚡',
+    'Work & Productivity': '💼',
+    'Learning & Research': '📚',
+    'Finance & Investing': '💰',
+    'Shopping': '🛍️',
+    'Entertainment': '🎬',
+    'Health & Wellness': '❤️',
+    'Travel & Planning': '✈️',
+    'Social & Communication': '💬',
+    'General': '📂',
+};
 
-EXAMPLES:
-Input: [{"id":1,"title":"API keys - OpenAI","domain":"platform.openai.com"},{"id":2,"title":"Gmail - Inbox","domain":"mail.google.com"},{"id":3,"title":"Fix React hydration error - Stack Overflow","domain":"stackoverflow.com"},{"id":4,"title":"YouTube","domain":"youtube.com"}]
-Output: [{"id":1,"category":"AI API Setup","emoji":"⚡","intent":"development","confidence":"high"},{"id":2,"category":"Email","emoji":"📧","intent":"work","confidence":"high"},{"id":3,"category":"React Debugging","emoji":"🐛","intent":"development","confidence":"high"},{"id":4,"category":"Video Browsing","emoji":"🎥","intent":"entertainment","confidence":"high"}]
+/**
+ * Categorization system prompt.
+ * The model's only job: pick the closest category from CATEGORIES for each tab.
+ * Classification is reliable at 2B params; free-form naming is not.
+ */
+const BASE_CATEGORIZATION_PROMPT = `Assign each browser tab to the closest category from this list:
+AI & Development | Work & Productivity | Learning & Research | Finance & Investing | Shopping | Entertainment | Health & Wellness | Travel & Planning | Social & Communication | General
 
-Input: [{"id":5,"title":"Wealthsimple dashboard","domain":"my.wealthsimple.com"},{"id":6,"title":"how much protein per day - Search","domain":"google.com"},{"id":7,"title":"Figma - Design System","domain":"figma.com"}]
-Output: [{"id":5,"category":"Investment Monitoring","emoji":"💰","intent":"work","confidence":"high"},{"id":6,"category":"Nutrition Research","emoji":"🥗","intent":"research","confidence":"high"},{"id":7,"category":"UI Design Work","emoji":"🎨","intent":"work","confidence":"high"}]`;
+Rules:
+- Use EXACTLY the category name from the list above (copy it verbatim)
+- Return a JSON array, one object per tab: [{"id":<n>,"category":"<name from list>"},...]
+- No markdown, no extra text, no explanations
+
+Examples:
+Input: [{"id":1,"title":"API keys - OpenAI","domain":"platform.openai.com"},{"id":2,"title":"Gmail - Inbox","domain":"mail.google.com"},{"id":3,"title":"Wealthsimple","domain":"wealthsimple.com"},{"id":4,"title":"Netflix","domain":"netflix.com"}]
+Output: [{"id":1,"category":"AI & Development"},{"id":2,"category":"Work & Productivity"},{"id":3,"category":"Finance & Investing"},{"id":4,"category":"Entertainment"}]
+
+Input: [{"id":5,"title":"React hydration error","domain":"stackoverflow.com"},{"id":6,"title":"Yoga poses for beginners","domain":"youtube.com"},{"id":7,"title":"Flight to Tokyo","domain":"expedia.com"}]
+Output: [{"id":5,"category":"AI & Development"},{"id":6,"category":"Health & Wellness"},{"id":7,"category":"Travel & Planning"}]`;
 
 const ruleBasedService = new RuleBasedService();
 
@@ -95,13 +125,24 @@ class ThreeStageLocalService {
         console.log('[ThreeStage] Stage 2: Grouping tabs...');
         const groups = {};
         for (const tab of categorizedTabs) {
-            const key = tab.category || 'General';
+            // Snapback: if model returned something not in our list, use 'General'
+            const key = CATEGORIES.includes(tab.category) ? tab.category : 'General';
             if (!groups[key]) {
-                groups[key] = { name: key, emoji: tab.emoji || '📂', tabs: [] };
+                groups[key] = {
+                    name: key,
+                    emoji: CATEGORY_EMOJIS[key] || '📂',
+                    tabs: []
+                };
             }
+            // Stamp the normalised category + emoji back onto each tab
+            tab.category = key;
+            tab.emoji = CATEGORY_EMOJIS[key] || tab.emoji || '📂';
             groups[key].tabs.push(tab);
         }
-        return groups;
+        // Sort groups by tab count descending so largest show first
+        return Object.fromEntries(
+            Object.entries(groups).sort((a, b) => b[1].tabs.length - a[1].tabs.length)
+        );
     }
 
     /**

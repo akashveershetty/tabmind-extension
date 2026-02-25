@@ -224,17 +224,17 @@ class LocalLLMService {
             };
         });
 
-        const batchPrompt = `${String(systemPrompt || '')}
-Return a JSON array with one object per tab:
-[{"id":<n>,"category":"<name>","emoji":"<emoji>","intent":"<type>","confidence":"<level>"},...]`;
+        // The system prompt already has full instructions + examples.
+        // Just remind the model of the exact output shape.
+        const batchPrompt = `${String(systemPrompt || '')}`;
 
         const response = await this.engine.chat.completions.create({
             messages: safeMessages([
                 { role: 'system', content: batchPrompt },
                 { role: 'user', content: JSON.stringify(payload) }
             ]),
-            temperature: 0.2,
-            max_tokens: tabs.length * 80, // 80 tokens/tab — long category names need headroom
+            temperature: 0.1,  // Lower temp = more deterministic category picks
+            max_tokens: tabs.length * 30, // ~12 tokens per {id, category} object
         });
 
         const raw = response.choices?.[0]?.message?.content?.trim();
@@ -278,37 +278,26 @@ Return a JSON array with one object per tab:
             .map(t => `- ${String(t.title ?? 'Untitled').substring(0, 80)}`)
             .join('\n');
 
-        // Few-shot prompt: show the model what a good summary looks like.
-        // Emphasise synthesising INTENT across tabs, not just listing them.
-        // No response_format — Gemma 2B + WebLLM WASM crashes with json_object mode.
-        const prompt = `You explain what a user is trying to accomplish with a group of browser tabs.
-Write 1-2 sentences about their GOAL (not a list of tabs), then give 2-3 specific next actions.
-Return ONLY JSON: {"summary":"<1-2 sentences on user goal>","nextSteps":["<action 1>","<action 2>","<action 3>"]}
+        // Concise fill-in-the-blank prompt — small models do better with direct templates
+        // than long few-shot examples they tend to echo verbatim.
+        const prompt = `Tabs in group "${groupName}":
+${tabList}
 
-EXAMPLE:
-Group: "AI API Setup" | Tabs: "API keys - OpenAI", "Gemini API docs", "OpenAI usage limits"
-Output: {"summary":"You're integrating AI APIs and comparing OpenAI vs Gemini. The usage page visits suggest you're monitoring costs as you decide which to adopt.","nextSteps":["Pick one API for your MVP to reduce complexity","Set usage budget alerts to avoid surprise charges","Test the same prompt on both APIs to compare output quality"]}
-
-EXAMPLE:
-Group: "React Debugging" | Tabs: "React hydration error - Stack Overflow", "Next.js SSR docs", "React DevTools"
-Output: {"summary":"You're debugging a React hydration error, likely in a server-rendered Next.js app. DevTools is open, suggesting active investigation.","nextSteps":["Check for conditional rendering that differs between server and client","Add suppressHydrationWarning only if the mismatch is intentional","Use React DevTools profiler to pinpoint the mismatching component"]}
-
-Now summarize:
-Group: "${groupName}" | Tabs:
-${tabList}`;
+In one sentence: what is the user trying to accomplish with these tabs?
+Then give exactly 2 concrete next steps (be specific to these tabs, not generic advice).
+Return ONLY this JSON, nothing else:
+{"summary":"...","nextSteps":["...","..."]}`;
 
         try {
             const response = await this.engine.chat.completions.create({
                 messages: safeMessages([{ role: 'user', content: prompt }]),
-                temperature: 0.35,
-                max_tokens: 350, // Extra headroom to avoid mid-array truncation
+                temperature: 0.3,
+                max_tokens: 200,
             });
             const raw = response.choices?.[0]?.message?.content?.trim();
             if (!raw) return null;
-            // Use brace-balanced extractor then repair truncated JSON
             const parsed = repairAndParse(extractFirstJsonObject(raw) || raw);
             if (!parsed) return null;
-            // Normalise: ensure nextSteps is always an array
             const nextSteps = Array.isArray(parsed.nextSteps)
                 ? parsed.nextSteps
                 : parsed.nextStep
