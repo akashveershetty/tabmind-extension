@@ -205,7 +205,7 @@ class LocalLLMService {
      * Much more efficient than one-call-per-tab: 20 tabs ≈ 900 tokens total.
      * @param {Array} tabs - Array of { id, title, url }
      * @param {string} systemPrompt - Combined system prompt
-     * @returns {Promise<Array>} - Array of { id, category, emoji, intent, confidence }
+     * @returns {Promise<Array>} - Array of { id, category, blurb }
      */
     async analyzeTabBatch(tabs, systemPrompt) {
         if (!this.isReady || !this.engine) {
@@ -225,7 +225,6 @@ class LocalLLMService {
         });
 
         // The system prompt already has full instructions + examples.
-        // Just remind the model of the exact output shape.
         const batchPrompt = `${String(systemPrompt || '')}`;
 
         const response = await this.engine.chat.completions.create({
@@ -233,8 +232,8 @@ class LocalLLMService {
                 { role: 'system', content: batchPrompt },
                 { role: 'user', content: JSON.stringify(payload) }
             ]),
-            temperature: 0.1,  // Lower temp = more deterministic category picks
-            max_tokens: tabs.length * 30, // ~12 tokens per {id, category} object
+            temperature: 0.1,
+            max_tokens: tabs.length * 50, // 50 tokens/tab accommodates {id, category, blurb}
         });
 
         const raw = response.choices?.[0]?.message?.content?.trim();
@@ -272,10 +271,14 @@ class LocalLLMService {
     async generateGroupSummary(groupName, tabs) {
         if (!this.isReady || !this.engine) return null;
 
-        // Titles only — URLs inflate token count without adding signal
+        // Use blurb when available — blurbs are per-tab content descriptions generated
+        // in Stage 1 (e.g. 'monitoring credit score'), much richer than raw titles.
         const tabList = tabs
-            .slice(0, 8) // cap at 8 tabs
-            .map(t => `- ${String(t.title ?? 'Untitled').substring(0, 80)}`)
+            .slice(0, 8)
+            .map(t => {
+                const label = String(t.blurb || t.title || 'Untitled').substring(0, 80);
+                return `- ${label}`;
+            })
             .join('\n');
 
         // Concise fill-in-the-blank prompt — small models do better with direct templates
