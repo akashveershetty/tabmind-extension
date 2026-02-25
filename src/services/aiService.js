@@ -96,8 +96,17 @@ class AIService {
         if (this.localLLM.isReady) {
             try {
                 console.log(`[AI] ✅ Using Local Gemma 2B for ${remaining.length} tabs...`);
-                const { categorizedTabs } = await this.localPipeline.run(remaining);
-                const combined = [...categorized, ...categorizedTabs];
+                const { categorizedTabs, summaries } = await this.localPipeline.run(remaining);
+
+                // Attach group summaries to each tab so CategoryCard can render them
+                const tabsWithSummaries = categorizedTabs.map(tab => {
+                    const groupSummary = summaries?.[tab.category];
+                    return groupSummary
+                        ? { ...tab, summary: groupSummary.summary, nextSteps: groupSummary.nextSteps }
+                        : tab;
+                });
+
+                const combined = [...categorized, ...tabsWithSummaries];
                 const map = new Map(combined.map(t => [t.id, t]));
                 console.log('[AI] ✅ Local LLM categorization succeeded.');
                 return tabs.map(t => map.get(t.id) || t);

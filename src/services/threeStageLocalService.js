@@ -5,12 +5,25 @@ import RuleBasedService from './intelligentRuleBasedFallback';
 
 /**
  * Base categorization system prompt for local Gemma 2B inference.
- * IMPORTANT: Keep this short — Gemma 2B has a 4096-token context window.
- * Tab data + corrections are appended at runtime, so the base prompt must stay under ~150 tokens.
+ * Includes few-shot examples so Gemma 2B understands goal-oriented naming.
+ * Keep under ~500 tokens — tab payload is appended at runtime.
  */
-const BASE_CATEGORIZATION_PROMPT = `Categorize browser tabs. Return ONLY JSON:
-{"id":<number>,"category":"<name>","emoji":"<emoji>","intent":"<research|work|entertainment|shopping|social|development|other>","confidence":"<high|medium|low>"}
-Rules: category=short specific group name, emoji=single emoji char, no markdown.`;
+const BASE_CATEGORIZATION_PROMPT = `You categorize browser tabs by what the user is trying to accomplish.
+Return a JSON array — one object per tab.
+Format: {"id":<number>,"category":"<2-4 word goal name>","emoji":"<emoji>","intent":"<research|work|entertainment|social|development>","confidence":"<high|medium|low>"}
+
+RULES:
+- category = user's GOAL, not the website (e.g. "AI API Setup" not "OpenAI", "Tax Filing" not "CRA")
+- Be specific: "React Debugging" not "Coding", "Trip Planning" not "Travel"
+- emoji = single relevant emoji character only
+- Return ONLY the JSON array, no markdown, no extra text
+
+EXAMPLES:
+Input: [{"id":1,"title":"API keys - OpenAI","domain":"platform.openai.com"},{"id":2,"title":"Gmail - Inbox","domain":"mail.google.com"},{"id":3,"title":"Fix React hydration error - Stack Overflow","domain":"stackoverflow.com"},{"id":4,"title":"YouTube","domain":"youtube.com"}]
+Output: [{"id":1,"category":"AI API Setup","emoji":"⚡","intent":"development","confidence":"high"},{"id":2,"category":"Email","emoji":"📧","intent":"work","confidence":"high"},{"id":3,"category":"React Debugging","emoji":"🐛","intent":"development","confidence":"high"},{"id":4,"category":"Video Browsing","emoji":"🎥","intent":"entertainment","confidence":"high"}]
+
+Input: [{"id":5,"title":"Wealthsimple dashboard","domain":"my.wealthsimple.com"},{"id":6,"title":"how much protein per day - Search","domain":"google.com"},{"id":7,"title":"Figma - Design System","domain":"figma.com"}]
+Output: [{"id":5,"category":"Investment Monitoring","emoji":"💰","intent":"work","confidence":"high"},{"id":6,"category":"Nutrition Research","emoji":"🥗","intent":"research","confidence":"high"},{"id":7,"category":"UI Design Work","emoji":"🎨","intent":"work","confidence":"high"}]`;
 
 const ruleBasedService = new RuleBasedService();
 
@@ -92,34 +105,40 @@ class ThreeStageLocalService {
     }
 
     /**
-     * Stage 3: Generate summaries for each group (lazy, runs after UI shows).
-     * Fires off in background and resolves when all done.
+     * Stage 3: Generate summaries for each group. Returns a map of results.
+     * Awaited by run() so summaries are available before returning to callers.
      * @param {Object} groups - Output of Stage 2.
-     * @param {Function} onGroupSummary - Callback(groupName, { summary, nextStep })
+     * @returns {Promise<Object>} - Map of { groupName -> { summary, nextSteps } }
      */
-    async stage3_summarize(groups, onGroupSummary) {
+    async stage3_summarize(groups) {
         console.log('[ThreeStage] Stage 3: Generating group summaries...');
-        // Sequential — stage 3 runs in the background, no concurrency limiter needed
+        const summaries = {};
+
         for (const name of Object.keys(groups)) {
+            const group = groups[name];
+            if (group.tabs.length < 2) continue; // single-tab groups don't need a summary
             try {
-                const group = groups[name];
-                if (group.tabs.length < 2) continue;
                 const result = await localLLMService.generateGroupSummary(name, group.tabs);
-                if (result) onGroupSummary?.(name, result);
+                if (result) {
+                    summaries[name] = result;
+                    console.log(`[ThreeStage] ✅ Summary for "${name}":`, result.summary?.substring(0, 60));
+                }
             } catch (error) {
                 console.warn(`[ThreeStage] Stage 3 summary failed for "${name}":`, error.message);
             }
         }
+
+        return summaries;
     }
 
     /**
-     * Full pipeline: Stage 1 + 2 (Stage 3 is lazy/background).
+     * Full pipeline: Stage 1 + 2 + 3.
      * @param {Array} tabs - All open browser tabs.
-     * @param {Object} callbacks - { onTabCategorized, onGroupSummary }
-     * @returns {Promise<Object>} - { groups, categorizedTabs }
+     * @param {Object} callbacks - { onTabCategorized } (legacy, kept for API compat)
+     * @returns {Promise<Object>} - { groups, categorizedTabs, summaries }
      */
     async run(tabs, callbacks = {}) {
-        const { onTabCategorized, onGroupSummary } = callbacks;
+        const { onTabCategorized } = callbacks;
 
         // Stage 1: Categorize each tab
         const categorizedTabs = await this.stage1_categorize(
@@ -130,12 +149,10 @@ class ThreeStageLocalService {
         // Stage 2: Group them (instant)
         const groups = this.stage2_group(categorizedTabs);
 
-        // Stage 3: Fire summaries in background (don't await — UI can update as they arrive)
-        this.stage3_summarize(groups, onGroupSummary).catch(e =>
-            console.warn('[ThreeStage] Stage 3 background error:', e.message)
-        );
+        // Stage 3: Await summaries so callers receive them in the return value
+        const summaries = await this.stage3_summarize(groups);
 
-        return { groups, categorizedTabs };
+        return { groups, categorizedTabs, summaries };
     }
 }
 

@@ -206,38 +206,58 @@ Return a JSON array with one object per tab:
 
 
     /**
-     * Generate a concise summary and next-step suggestion for a group of tabs.
+     * Generate a concise summary and actionable next steps for a group of tabs.
      * @param {string} groupName - The category/project name.
      * @param {Array} tabs - Tabs in this group.
-     * @returns {Promise<{ summary: string, nextStep: string }>}
+     * @returns {Promise<{ summary: string, nextSteps: string[] }>}
      */
     async generateGroupSummary(groupName, tabs) {
         if (!this.isReady || !this.engine) return null;
 
-        // Titles only — URLs add no value the model can use AND inflate token count
+        // Titles only — URLs inflate token count without adding signal
         const tabList = tabs
-            .slice(0, 10) // cap at 10 tabs — summaries don't need the full list
-            .map(t => `- ${t.title?.substring(0, 80) ?? 'Untitled'}`)
+            .slice(0, 8) // cap at 8 tabs
+            .map(t => `- ${String(t.title ?? 'Untitled').substring(0, 80)}`)
             .join('\n');
 
-        const prompt = `Summarize these browser tabs in the group "${groupName}".
-Respond ONLY with JSON: {"summary": "<one sentence>", "nextStep": "<one action>"}
+        // Few-shot prompt: show the model what a good summary looks like.
+        // Emphasise synthesising INTENT across tabs, not just listing them.
+        // No response_format — Gemma 2B + WebLLM WASM crashes with json_object mode.
+        const prompt = `You explain what a user is trying to accomplish with a group of browser tabs.
+Write 1-2 sentences about their GOAL (not a list of tabs), then give 2-3 specific next actions.
+Return ONLY JSON: {"summary":"<1-2 sentences on user goal>","nextSteps":["<action 1>","<action 2>","<action 3>"]}
 
-Tabs:
+EXAMPLE:
+Group: "AI API Setup" | Tabs: "API keys - OpenAI", "Gemini API docs", "OpenAI usage limits"
+Output: {"summary":"You're integrating AI APIs and comparing OpenAI vs Gemini. The usage page visits suggest you're monitoring costs as you decide which to adopt.","nextSteps":["Pick one API for your MVP to reduce complexity","Set usage budget alerts to avoid surprise charges","Test the same prompt on both APIs to compare output quality"]}
+
+EXAMPLE:
+Group: "React Debugging" | Tabs: "React hydration error - Stack Overflow", "Next.js SSR docs", "React DevTools"
+Output: {"summary":"You're debugging a React hydration error, likely in a server-rendered Next.js app. DevTools is open, suggesting active investigation.","nextSteps":["Check for conditional rendering that differs between server and client","Add suppressHydrationWarning only if the mismatch is intentional","Use React DevTools profiler to pinpoint the mismatching component"]}
+
+Now summarize:
+Group: "${groupName}" | Tabs:
 ${tabList}`;
 
         try {
-            // No response_format — Gemma 2B + WebLLM WASM crashes with json_object mode.
             const response = await this.engine.chat.completions.create({
                 messages: safeMessages([{ role: 'user', content: prompt }]),
-                temperature: 0.3,
-                max_tokens: 150,
+                temperature: 0.35,
+                max_tokens: 250, // Enough for summary + 3 next steps
             });
             const raw = response.choices?.[0]?.message?.content?.trim();
             if (!raw) return null;
-            // Extract JSON object from free-form response
+            // Extract the first JSON object in the response
             const objectMatch = raw.match(/\{[\s\S]*\}/);
-            return objectMatch ? JSON.parse(objectMatch[0]) : null;
+            if (!objectMatch) return null;
+            const parsed = JSON.parse(objectMatch[0]);
+            // Normalise: ensure nextSteps is always an array
+            const nextSteps = Array.isArray(parsed.nextSteps)
+                ? parsed.nextSteps
+                : parsed.nextStep
+                    ? [parsed.nextStep]   // handle old nextStep string shape
+                    : [];
+            return { summary: parsed.summary || '', nextSteps };
         } catch (e) {
             console.warn('[LocalLLM] Group summary failed:', e.message);
             return null;
