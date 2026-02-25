@@ -27,6 +27,61 @@ function safeMessages(messages) {
     });
 }
 
+/**
+ * Extracts the FIRST complete JSON object from a string using brace-counting.
+ * Unlike /\{[\s\S]*\}/ (greedy, picks up to LAST '}'), this stops at the
+ * first balanced closing brace, so trailing commentary from Gemma is ignored.
+ */
+function extractFirstJsonObject(text) {
+    const start = text.indexOf('{');
+    if (start === -1) return null;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+        const ch = text[i];
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\' && inString) { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (!inString) {
+            if (ch === '{') depth++;
+            if (ch === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
+        }
+    }
+    return null; // No complete object found (truncated)
+}
+
+/**
+ * Try JSON.parse, then attempt to fix truncated output by:
+ *   1. Removing trailing commas before ] or }
+ *   2. Closing any open string, arrays, and objects
+ * Returns parsed object or null.
+ */
+function repairAndParse(raw) {
+    if (!raw) return null;
+    // Pass 1: direct parse
+    try { return JSON.parse(raw); } catch (_) { }
+    // Pass 2: strip trailing commas
+    let fixed = raw.replace(/,(\s*[}\]])/g, '$1');
+    try { return JSON.parse(fixed); } catch (_) { }
+    // Pass 3: close open structures (truncated output)
+    let depth = 0, brackets = 0, inString = false, escaped = false;
+    for (const ch of fixed) {
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\' && inString) { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (!inString) {
+            if (ch === '{') depth++; if (ch === '}') depth--;
+            if (ch === '[') brackets++; if (ch === ']') brackets--;
+        }
+    }
+    if (inString) fixed += '"';
+    while (brackets > 0) { fixed += ']'; brackets--; }
+    while (depth > 0) { fixed += '}'; depth--; }
+    try { return JSON.parse(fixed); } catch (_) { return null; }
+}
+
+
 class LocalLLMService {
     constructor() {
         this.engine = null;
@@ -135,15 +190,14 @@ class LocalLLMService {
         const raw = response.choices?.[0]?.message?.content?.trim();
         if (!raw) throw new Error('[LocalLLM] Empty response for tab: ' + tab.id);
 
-        // Extract JSON object — model may wrap it in markdown fences or add extra text
-        try {
-            const objectMatch = raw.match(/\{[\s\S]*\}/);
-            const parsed = JSON.parse(objectMatch ? objectMatch[0] : raw);
-            return { id: tab.id, ...parsed };
-        } catch (e) {
+        // Extract & parse the first balanced JSON object (stops before any trailing commentary)
+        const extracted = extractFirstJsonObject(raw);
+        const parsed = repairAndParse(extracted || raw);
+        if (!parsed) {
             console.warn('[LocalLLM] Failed to parse JSON for tab, using fallback:', raw);
             return { id: tab.id, category: 'General', emoji: '📂', intent: 'browsing', confidence: 'low' };
         }
+        return { id: tab.id, ...parsed };
     }
 
     /**
@@ -186,11 +240,15 @@ Return a JSON array with one object per tab:
         const raw = response.choices?.[0]?.message?.content?.trim();
         if (!raw) throw new Error('[LocalLLM] Empty batch response');
 
-        // Extract JSON array from response (model may wrap it in markdown)
-        const arrayMatch = raw.match(/\[[\s\S]*\]/);
-        if (!arrayMatch) throw new Error('[LocalLLM] No JSON array in batch response');
-
-        const results = JSON.parse(arrayMatch[0]);
+        // Extract JSON array — use first '[' to first balanced ']'
+        // Also handle truncated arrays with repairAndParse
+        const arrStart = raw.indexOf('[');
+        if (arrStart === -1) throw new Error('[LocalLLM] No JSON array in batch response');
+        // Wrap in a helper object so repairAndParse can close brackets
+        const arrRaw = raw.slice(arrStart);
+        const arrFixed = repairAndParse('{"a":' + arrRaw + '}');
+        if (!arrFixed?.a) throw new Error('[LocalLLM] Could not parse batch JSON array');
+        const results = arrFixed.a;
 
         // Map results back by id — never trust positional indexing (model can reorder)
         const resultMap = new Map(results.map(r => [r.id, r]));
@@ -243,19 +301,18 @@ ${tabList}`;
             const response = await this.engine.chat.completions.create({
                 messages: safeMessages([{ role: 'user', content: prompt }]),
                 temperature: 0.35,
-                max_tokens: 250, // Enough for summary + 3 next steps
+                max_tokens: 350, // Extra headroom to avoid mid-array truncation
             });
             const raw = response.choices?.[0]?.message?.content?.trim();
             if (!raw) return null;
-            // Extract the first JSON object in the response
-            const objectMatch = raw.match(/\{[\s\S]*\}/);
-            if (!objectMatch) return null;
-            const parsed = JSON.parse(objectMatch[0]);
+            // Use brace-balanced extractor then repair truncated JSON
+            const parsed = repairAndParse(extractFirstJsonObject(raw) || raw);
+            if (!parsed) return null;
             // Normalise: ensure nextSteps is always an array
             const nextSteps = Array.isArray(parsed.nextSteps)
                 ? parsed.nextSteps
                 : parsed.nextStep
-                    ? [parsed.nextStep]   // handle old nextStep string shape
+                    ? [parsed.nextStep]
                     : [];
             return { summary: parsed.summary || '', nextSteps };
         } catch (e) {
