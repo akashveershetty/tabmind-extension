@@ -233,7 +233,7 @@ class LocalLLMService {
                 { role: 'user', content: JSON.stringify(payload) }
             ]),
             temperature: 0.1,
-            max_tokens: tabs.length * 50, // 50 tokens/tab accommodates {id, category, blurb}
+            max_tokens: tabs.length * 80, // 80 tokens/tab — accommodates 1-2 sentence summary field
         });
 
         const raw = response.choices?.[0]?.message?.content?.trim();
@@ -271,12 +271,11 @@ class LocalLLMService {
     async generateGroupSummary(groupName, tabs) {
         if (!this.isReady || !this.engine) return null;
 
-        // Use blurb when available — blurbs are per-tab content descriptions generated
-        // in Stage 1 (e.g. 'monitoring credit score'), much richer than raw titles.
+        // Prefer tab.summary (1-2 sentence Stage 1 output) > tab.blurb (old short form) > tab.title
         const tabList = tabs
             .slice(0, 8)
             .map(t => {
-                const label = String(t.blurb || t.title || 'Untitled').substring(0, 80);
+                const label = String(t.summary || t.blurb || t.title || 'Untitled').substring(0, 120);
                 return `- ${label}`;
             })
             .join('\n');

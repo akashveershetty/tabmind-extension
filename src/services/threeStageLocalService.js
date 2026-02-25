@@ -37,27 +37,28 @@ const CATEGORY_EMOJIS = {
 
 /**
  * Categorization system prompt.
- * The model's only job: pick the closest category from CATEGORIES for each tab,
- * AND write a short blurb describing what the user is doing on that tab.
- * The blurb is used as Stage 3 input — richer than raw titles for summarisation.
+ * Stage 1 produces: { id, category, summary } per tab.
+ * summary = 1-2 sentences describing WHAT the tab is AND what the user is doing.
+ * This summary flows into Stage 3 for rich group-level synthesis.
  */
-const BASE_CATEGORIZATION_PROMPT = `Assign each browser tab to the closest category from this list:
+const BASE_CATEGORIZATION_PROMPT = `Assign each browser tab to a category and write a 1-2 sentence summary.
+
+CATEGORIES (use exact names):
 AI & Development | Work & Productivity | Learning & Research | Finance & Investing | Shopping | Entertainment | Health & Wellness | Travel & Planning | Social & Communication | General
 
-Also write a "blurb": a 3-6 word phrase describing what the user is DOING on that tab (not what the site is).
+For each tab, output:
+- category: exact name from the list above
+- summary: 1-2 sentences — what the tab IS and what the user is TRYING TO DO with it
 
-Rules:
-- category: use EXACTLY the name from the list above (copy verbatim)
-- blurb: describe the USER's action, e.g. "checking investment returns" not "Wealthsimple"
-- Return a JSON array: [{"id":<n>,"category":"<name>","blurb":"<3-6 word action>"},...]
-- No markdown, no extra text
+Return a JSON array: [{"id":<n>,"category":"<name>","summary":"<1-2 sentences>"},...]
+No markdown, no extra text.
 
 Examples:
-Input: [{"id":1,"title":"API keys - OpenAI","domain":"platform.openai.com"},{"id":2,"title":"Gmail - Inbox","domain":"mail.google.com"},{"id":3,"title":"Wealthsimple","domain":"wealthsimple.com"},{"id":4,"title":"Netflix","domain":"netflix.com"}]
-Output: [{"id":1,"category":"AI & Development","blurb":"setting up OpenAI API keys"},{"id":2,"category":"Work & Productivity","blurb":"checking email inbox"},{"id":3,"category":"Finance & Investing","blurb":"reviewing investment portfolio"},{"id":4,"category":"Entertainment","blurb":"watching Netflix shows"}]
+Input: [{"id":1,"title":"API keys - OpenAI","domain":"platform.openai.com"},{"id":2,"title":"Gmail - Inbox","domain":"mail.google.com"},{"id":3,"title":"Wealthsimple dashboard","domain":"my.wealthsimple.com"}]
+Output: [{"id":1,"category":"AI & Development","summary":"This is the OpenAI API keys page for managing credentials. The user is setting up API access, likely integrating OpenAI models into a project."},{"id":2,"category":"Work & Productivity","summary":"This is the Gmail inbox showing incoming emails. The user is checking and managing their email communications."},{"id":3,"category":"Finance & Investing","summary":"This is the Wealthsimple investment dashboard showing portfolio performance. The user is monitoring their investment accounts and checking returns."}]
 
-Input: [{"id":5,"title":"React hydration error","domain":"stackoverflow.com"},{"id":6,"title":"Yoga for beginners","domain":"youtube.com"},{"id":7,"title":"Flights to Tokyo","domain":"expedia.com"}]
-Output: [{"id":5,"category":"AI & Development","blurb":"debugging React hydration error"},{"id":6,"category":"Health & Wellness","blurb":"learning beginner yoga"},{"id":7,"category":"Travel & Planning","blurb":"searching flights to Tokyo"}]`;
+Input: [{"id":4,"title":"React hydration error - Stack Overflow","domain":"stackoverflow.com"},{"id":5,"title":"Flights to Tokyo - Expedia","domain":"expedia.com"},{"id":6,"title":"how much protein per day","domain":"google.com"}]
+Output: [{"id":4,"category":"AI & Development","summary":"This Stack Overflow page discusses a React server-side rendering bug. The user is actively debugging a hydration error in their React application."},{"id":5,"category":"Travel & Planning","summary":"This is an Expedia flight search results page for Tokyo. The user is researching and comparing flight options for an upcoming trip."},{"id":6,"category":"Health & Wellness","summary":"This is a Google search about daily protein intake. The user is researching nutrition guidelines, likely to optimize their diet."}]`;
 
 const ruleBasedService = new RuleBasedService();
 
