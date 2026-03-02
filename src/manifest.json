@@ -10,8 +10,7 @@
         "tabs",
         "storage",
         "activeTab",
-        "sidePanel",
-        "identity"
+        "sidePanel"
     ],
     "host_permissions": [
         "http://*/*",
