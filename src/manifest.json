@@ -12,11 +12,6 @@
         "activeTab",
         "sidePanel"
     ],
-    "host_permissions": [
-        "http://*/*",
-        "https://*/*",
-        "https://api.openai.com/*"
-    ],
     "background": {
         "service_worker": "background.js"
     },
