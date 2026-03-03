@@ -34,7 +34,8 @@ class ProjectService {
     async updateProject(project) {
         const updated = {
             ...project,
-            lastActive: Date.now()
+            lastActive: Date.now(),
+            isUserModified: true // Flag that the user manually updated this project
         };
         await this.storage.saveProject(updated);
         return updated;
@@ -73,7 +74,8 @@ class ProjectService {
         const updatedProject = {
             ...project,
             tabs: updatedTabs,
-            lastActive: Date.now()
+            lastActive: Date.now(),
+            isUserModified: true
         };
 
         await this.storage.saveProject(updatedProject);
@@ -244,7 +246,8 @@ class ProjectService {
         const updatedProject = {
             ...project,
             tabs: updatedTabs,
-            lastActive: Date.now()
+            lastActive: Date.now(),
+            isUserModified: true
         };
 
         await this.storage.saveProject(updatedProject);
@@ -343,7 +346,8 @@ class ProjectService {
         const updatedCurrentProject = {
             ...currentProject,
             tabs: updatedCurrentTabs,
-            lastActive: Date.now()
+            lastActive: Date.now(),
+            isUserModified: true
         };
         await this.storage.saveProject(updatedCurrentProject);
 
@@ -369,14 +373,14 @@ class ProjectService {
             // Attempt to categorize/analyze new project?
             // For now, just set title as category
             targetProject.category = newProjectTitle;
+            targetProject.isUserModified = true;
             await this.storage.saveProject(targetProject);
         }
 
         // Phase 11: Trigger AI Learning
         try {
-            const hostname = new URL(tabToMove.url).hostname.replace('www.', '');
-            // We learn: "This domain" should belong to "That Project/Category"
-            await this.aiService.learnFromCorrection('categorization', hostname, newProjectTitle);
+            // MemoryService expects: learnFromCorrection(oldCategory, newCategory, tabsArray)
+            await this.aiService.learnFromCorrection('categorization', newProjectTitle, [tabToMove]);
         } catch (e) {
             console.warn('Failed to trigger AI learning on move:', e);
         }
@@ -413,19 +417,94 @@ class ProjectService {
         const project = await this.getProject(projectId);
         if (!project) throw new Error('Project not found');
 
-        console.log(`[ProjectService] Re-analyzing project: "${project.title}"`);
-        // Trigger AI Analysis
-        const analyzed = await this.aiService.analyzeProject(project, 'reanalyze');
+        console.log(`[ProjectService] Re-analyzing project: "${project.title}" for summary...`);
+
+        // Trigger specific Local LLM Summary generation instead of full re-categorization
+        let newSummary = project.summary;
+        let newNextSteps = project.nextSteps || project.next_steps || [];
+
+        if (this.aiService.localLLM && this.aiService.localLLM.isReady) {
+            try {
+                const refinement = await this.aiService.localLLM.generateGroupSummary(project.title, project.tabs);
+                if (refinement) {
+                    newSummary = refinement.summary;
+                    newNextSteps = refinement.nextSteps;
+                }
+            } catch (e) {
+                console.error('[ProjectService] Failed to generate new group summary:', e);
+            }
+        } else {
+            // Fallback to legacy full analysis if local LLM isn't hooked up for summaries somehow
+            const analyzed = await this.aiService.analyzeProject(project, 'reanalyze');
+            newSummary = analyzed.summary || newSummary;
+            newNextSteps = analyzed.nextSteps || newNextSteps;
+        }
 
         // Merge results
         const updatedProject = {
             ...project,
-            ...analyzed,
+            summary: newSummary,
+            nextSteps: newNextSteps,
             lastActive: Date.now()
         };
 
         await this.storage.saveProject(updatedProject);
         return updatedProject;
+    }
+
+    async reanalyzeAllTabs(openTabs = []) {
+        console.log('[ProjectService] Starting Global Re-analysis...');
+        const projects = await this.getProjects();
+
+        // 1. Separate "Locked" user tabs vs "Unlocked" tabs
+        const lockedProjects = [];
+        let unlockedTabs = [...openTabs]; // Start with all currently open tabs
+        const seenUnlockedUrls = new Set(unlockedTabs.map(t => t.url));
+
+        // Let's identify which project tabs are locked
+        for (const project of projects) {
+            if (project.title === 'Uncategorized' || project.title === 'General' || !project.isUserModified) {
+                // Unlocked project -> dump its tabs into the re-analysis pool
+                for (const tab of project.tabs) {
+                    if (!seenUnlockedUrls.has(tab.url)) {
+                        seenUnlockedUrls.add(tab.url);
+                        unlockedTabs.push(tab);
+                    }
+                }
+                // Delete unlocked projects so they can be regenerated
+                if (project.title !== 'Uncategorized' && project.title !== 'General') {
+                    await this.deleteProject(project.id);
+                }
+            } else {
+                // Locked user project -> keep it completely safe as is
+                lockedProjects.push(project);
+            }
+        }
+
+        // 2. Remove any tabs from `unlockedTabs` that are ALREADY inside a `lockedProject`
+        // (For example, if an open browser tab is already neatly filed in "My Shopping List", we don't want to extract it)
+        const lockedUrls = new Set();
+        lockedProjects.forEach(p => p.tabs.forEach(t => lockedUrls.add(t.url)));
+
+        unlockedTabs = unlockedTabs.filter(t => !lockedUrls.has(t.url));
+
+        if (unlockedTabs.length === 0) {
+            console.log('[ProjectService] No unlocked tabs to re-analyze.');
+            return projects;
+        }
+
+        console.log(`[ProjectService] Re-analyzing ${unlockedTabs.length} unlocked tabs...`);
+
+        // 3. Send all unlocked tabs to the AI
+        const newCategories = await this.aiService.categorizeMultipleTabs(unlockedTabs);
+
+        // 4. Import the new AI categories
+        // Because we already deleted the AI-generated unlocked projects, `importCategoriesAsProjects` 
+        // will safely re-create them or merge them cleanly with existing Uncategorized data.
+        await this.importCategoriesAsProjects(newCategories);
+
+        // Return updated list
+        return await this.getProjects();
     }
 
     async deleteTabs(tabIdsToDelete) {

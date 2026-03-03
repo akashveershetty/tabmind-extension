@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef } from 'react';
-import RuleBasedService from '../services/intelligentRuleBasedFallback';
 import analytics from '../services/analyticsService';
 
 export function useTabCategorization(apiKey) {
@@ -10,7 +9,6 @@ export function useTabCategorization(apiKey) {
     const [insights, setInsights] = useState(null); // Overall project insights
 
     const aiServiceRef = useRef(null);
-    const ruleBasedServiceRef = useRef(new RuleBasedService());
     const insightsRef = useRef(null); // Track insights via ref to avoid stale closures
 
     const categorizeTabs = useCallback(async (tabs) => {
@@ -38,7 +36,7 @@ export function useTabCategorization(apiKey) {
 
             // Track successful categorization
             analytics.track('categorization_complete', {
-                provider: finalResults[0]?.source || 'rule-based',
+                provider: finalResults[0]?.source || 'ai-pipeline',
                 tabCount: tabs.length,
                 status: 'success'
             });
@@ -71,27 +69,8 @@ export function useTabCategorization(apiKey) {
 
         } catch (error) {
             console.error('[TabMind] Categorization failed:', error);
-
-            // Fallback: Use improved Rule-Based Engine (Domain Clustering)
-            if (ruleBasedServiceRef.current) {
-                console.log('[TabMind] Falling back to Rule-Based Categorization...');
-
-                // Track fallback usage
-                analytics.track('categorization_complete', {
-                    provider: 'fallback_rule_based',
-                    tabCount: tabs.length,
-                    status: 'fallback',
-                    error: error.message
-                });
-
-                try {
-                    return ruleBasedServiceRef.current.categorizeMultipleTabs(tabs);
-                } catch (fallbackError) {
-                    console.error('[TabMind] Fallback failed:', fallbackError);
-                    return tabs;
-                }
-            }
-            return tabs; // Last resort fallback
+            // aiService handles its own fallbacks now, if it throws entirely, we just return tabs
+            return tabs;
         } finally {
             setIsLoading(false);
             setProgress({ stage: 0, current: 0, total: 0 });

@@ -11,27 +11,38 @@
   ],
   "host_permissions": [
     "http://*/*",
-    "https://*/*"
+    "https://*/*",
+    "https://api.openai.com/*"
   ],
   "background": {
-    "service_worker": "background-simple.js"
+    "service_worker": "dist/background.js"
   },
   "action": {
-    "default_title": "TabMind - Organize Your Tabs"
+    "default_title": "TabMind - Organize Your Tabs",
+    "default_popup": "dist/popup.html"
   },
   "side_panel": {
-    "default_path": "sidepanel.html"
+    "default_path": "dist/sidepanel.html"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content-simple.js"]
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "dist/content.js"
+      ]
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["assets/*"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "assets/*",
+        "icons/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "icons": {

@@ -130,3 +130,4 @@ const FilterPanel = ({ filters, onFilterChange, categories, tags }) => {
 };
 
 export default FilterPanel;
+

@@ -8,7 +8,6 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
     const [isOpen, setIsOpen] = useState(false);
     const menuRef = useRef(null);
 
-    const [showDevTools, setShowDevTools] = useState(false);
     const [localAIReady, setLocalAIReady] = useState(false);
     const [customInstructions, setCustomInstructions] = useState('');
     const [instructionsSaved, setInstructionsSaved] = useState(false);
@@ -17,11 +16,6 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
 
     useEffect(() => {
         if (isOpen) {
-            if (typeof chrome !== 'undefined' && chrome.storage) {
-                chrome.storage.local.get(['showDevTools'], (r) => {
-                    setShowDevTools(r.showDevTools || false);
-                });
-            }
             setLocalAIReady(localLLMService.isReady);
             continuousLearning.getCustomInstructions().then(setCustomInstructions);
             continuousLearning.getStats().then(setLearningStats);
@@ -36,14 +30,6 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isOpen]);
 
-    const handleToggleDevMode = () => {
-        const newVal = !showDevTools;
-        setShowDevTools(newVal);
-        analytics.track('toggle_dev_mode', { enabled: newVal });
-        if (typeof chrome !== 'undefined' && chrome.storage) {
-            chrome.storage.local.set({ showDevTools: newVal });
-        }
-    };
 
     const handleClearClick = () => {
         if (window.confirm('Clear all saved projects and tab data? This cannot be undone.')) {
@@ -79,20 +65,6 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
                             </span>
                         </div>
                     </div>
-
-                    {!localAIReady && (
-                        <div className="px-4 py-3 border-t border-purple-50">
-                            <p className="text-[11px] text-gray-500 leading-relaxed mb-2">
-                                Gemma 2B runs 100% on your device — no API key, no limits, fully private.
-                            </p>
-                            <button
-                                onClick={() => { setIsOpen(false); onEnableLocalAI?.(); }}
-                                className="w-full px-3 py-1.5 text-xs font-medium bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors"
-                            >
-                                Enable Local AI
-                            </button>
-                        </div>
-                    )}
 
                     {/* Custom Instructions */}
                     <div className="px-4 py-3 border-t border-purple-50">
@@ -169,21 +141,7 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
                         <span>Clear All Data</span>
                     </button>
 
-                    <div className="border-t border-gray-100 my-1" />
 
-                    {/* Developer Mode */}
-                    <button
-                        onClick={handleToggleDevMode}
-                        className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 flex items-center justify-between transition-colors"
-                    >
-                        <div className="flex items-center gap-2">
-                            <Code className="w-4 h-4" />
-                            <span>Developer Mode</span>
-                        </div>
-                        <div className={`w-8 h-4 rounded-full relative transition-colors ${showDevTools ? 'bg-blue-600' : 'bg-gray-300'}`}>
-                            <div className={`w-3 h-3 bg-white rounded-full absolute top-0.5 transition-all ${showDevTools ? 'left-4' : 'left-0.5'}`} />
-                        </div>
-                    </button>
 
                     <div className="px-3 py-1.5 text-[10px] text-center text-gray-400 border-t border-gray-100">
                         TabMind · Local AI Edition

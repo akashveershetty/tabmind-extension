@@ -1,46 +1,40 @@
-// Background script for TabMind extension
-// Handles tab capture, AI categorization, and storage management
+import AnalyticsService from './services/analyticsService';
+import StorageService from './services/storageService';
 
 class TabMindBackground {
   constructor() {
-    this.initializeStorage();
+    this.storage = new StorageService();
+    this.setupSidePanel();
     this.setupEventListeners();
-  }
+    this.setupAnalytics();
 
-  async initializeStorage() {
-    // Initialize IndexedDB for persistent storage
-    const db = await this.openDatabase();
-    console.log('TabMind: Storage initialized');
-  }
-
-  openDatabase() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open('TabMindDB', 1);
-      
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
-      
-      request.onupgradeneeded = (event) => {
-        const db = event.target.result;
-        
-        // Create object stores
-        if (!db.objectStoreNames.contains('tabs')) {
-          const tabStore = db.createObjectStore('tabs', { keyPath: 'id' });
-          tabStore.createIndex('category', 'category', { unique: false });
-          tabStore.createIndex('tags', 'tags', { unique: false, multiEntry: true });
-        }
-        
-        if (!db.objectStoreNames.contains('categories')) {
-          const categoryStore = db.createObjectStore('categories', { keyPath: 'id' });
-          categoryStore.createIndex('name', 'name', { unique: true });
-        }
-        
-        if (!db.objectStoreNames.contains('settings')) {
-          db.createObjectStore('settings', { keyPath: 'key' });
-        }
-      };
+    // Eagerly initialize storage to handle upgrades early
+    this.storage.initialize().catch(err => {
+      console.error('[Background] Failed to initialize storage:', err);
     });
   }
+
+  setupAnalytics() {
+    chrome.runtime.onInstalled.addListener((details) => {
+      if (details.reason === 'install') {
+        AnalyticsService.track('app_install', { version: chrome.runtime.getManifest().version });
+      } else if (details.reason === 'update') {
+        AnalyticsService.track('app_update', {
+          version: chrome.runtime.getManifest().version,
+          previous_version: details.previousVersion
+        });
+      }
+    });
+  }
+
+  setupSidePanel() {
+    // Enable opening side panel on icon click
+    if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+      chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
+        .catch(error => console.error('Error setting panel behavior:', error));
+    }
+  }
+
 
   setupEventListeners() {
     // Listen for messages from popup
@@ -69,32 +63,43 @@ class TabMindBackground {
           const tabs = await this.captureAllTabs();
           sendResponse({ success: true, tabs });
           break;
-          
+
         case 'categorizeTabs':
           const categorizedTabs = await this.categorizeTabs(request.tabs);
           sendResponse({ success: true, tabs: categorizedTabs });
           break;
-          
+
         case 'saveTabs':
           await this.saveTabs(request.tabs);
           sendResponse({ success: true });
           break;
-          
+
         case 'loadTabs':
           const savedTabs = await this.loadTabs();
           sendResponse({ success: true, tabs: savedTabs });
           break;
-          
+
         case 'openTab':
           await this.openTab(request.tabId);
           sendResponse({ success: true });
           break;
-          
+
         case 'closeTab':
-          await this.closeTab(request.tabId);
-          sendResponse({ success: true });
-          break;
-          
+          this.closeTab(request.tabId).then(() => {
+            sendResponse({ success: true });
+          }).catch(error => {
+            sendResponse({ success: false, error: error.message });
+          });
+          return true;
+
+        case 'closeAllTabs':
+          this.closeAllTabs(request.exceptIds || []).then(() => {
+            sendResponse({ success: true });
+          }).catch(error => {
+            sendResponse({ success: false, error: error.message });
+          });
+          return true;
+
         default:
           sendResponse({ success: false, error: 'Unknown action' });
       }
@@ -107,7 +112,7 @@ class TabMindBackground {
   async captureAllTabs() {
     try {
       const tabs = await chrome.tabs.query({});
-      
+
       const tabData = tabs.map(tab => ({
         id: tab.id,
         title: tab.title,
@@ -155,7 +160,7 @@ class TabMindBackground {
     const categorizedTabs = tabs.map(tab => {
       const category = this.inferCategory(tab);
       const tags = this.generateTags(tab);
-      
+
       return {
         ...tab,
         category,
@@ -273,29 +278,11 @@ class TabMindBackground {
   }
 
   async saveTabs(tabs) {
-    const db = await this.openDatabase();
-    const transaction = db.transaction(['tabs'], 'readwrite');
-    const store = transaction.objectStore('tabs');
-
-    // Clear existing tabs
-    await store.clear();
-
-    // Save new tabs
-    for (const tab of tabs) {
-      await store.add(tab);
-    }
+    return this.storage.saveTabs(tabs);
   }
 
   async loadTabs() {
-    const db = await this.openDatabase();
-    const transaction = db.transaction(['tabs'], 'readonly');
-    const store = transaction.objectStore('tabs');
-    
-    return new Promise((resolve, reject) => {
-      const request = store.getAll();
-      request.onsuccess = () => resolve(request.result || []);
-      request.onerror = () => reject(request.error);
-    });
+    return this.storage.loadTabs();
   }
 
   async openTab(tabId) {
@@ -312,32 +299,51 @@ class TabMindBackground {
       await chrome.tabs.remove(tabId);
     } catch (error) {
       console.error('Error closing tab:', error);
+      throw error;
+    }
+  }
+
+  async closeAllTabs(exceptIds = []) {
+    try {
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      // Filter out active tab (the extension itself if open as tab) or specified IDs
+      // Also keep at least one new tab to prevent window closing if desired, 
+      // but usually "Close All" implies closing the window unless it's a side panel.
+      // Since we operate in Side Panel, closing tabs won't close the side panel unless the window closes.
+      // For safety, let's open a new tab if we are closing everything.
+
+      const tabsToClose = tabs.filter(t => !exceptIds.includes(t.id));
+
+      if (tabsToClose.length === tabs.length) {
+        await chrome.tabs.create({}); // Create a new empty tab so window doesn't close
+      }
+
+      const idsToClose = tabsToClose.map(t => t.id);
+      await chrome.tabs.remove(idsToClose);
+    } catch (error) {
+      console.error('Error closing all tabs:', error);
+      throw error;
     }
   }
 
   async updateTabData(tab) {
     // Update tab data when tab changes
-    const db = await this.openDatabase();
-    const transaction = db.transaction(['tabs'], 'readwrite');
-    const store = transaction.objectStore('tabs');
-    
-    const existingTab = await store.get(tab.id);
+    const existingTab = await this.storage.getTab(tab.id);
+
     if (existingTab) {
       existingTab.title = tab.title;
       existingTab.url = tab.url;
       existingTab.lastAccessed = Date.now();
-      await store.put(existingTab);
+      await this.storage.updateTab(existingTab);
     }
   }
 
   async removeTabData(tabId) {
     // Remove tab data when tab is closed
-    const db = await this.openDatabase();
-    const transaction = db.transaction(['tabs'], 'readwrite');
-    const store = transaction.objectStore('tabs');
-    await store.delete(tabId);
+    await this.storage.deleteTab(tabId);
   }
 }
 
 // Initialize the background service
 new TabMindBackground();
+

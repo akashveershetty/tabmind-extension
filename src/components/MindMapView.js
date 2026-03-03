@@ -172,3 +172,4 @@ const MindMapView = ({
 };
 
 export default MindMapView;
+

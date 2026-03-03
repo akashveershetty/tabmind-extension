@@ -1,18 +1,20 @@
 import StorageService from './storageService';
-import RuleBasedService from './intelligentRuleBasedFallback';
 import emojiService from './emojiService';
-// Local LLM (On-Device) — feature/local-llm-edition
+// V1 Local Intelligent Architecture Services
 import localLLMService from './localLLMService';
-import threeStageLocalService from './threeStageLocalService';
-
+import ruleEngine from './ruleEngine';
+import embeddingEngine from './embeddingEngine';
+import clusteringEngine from './clusteringEngine';
+import memoryService from './memoryService';
 
 class AIService {
     constructor() {
         this.storage = new StorageService();
-        this.ruleBasedService = new RuleBasedService();
-        // Local LLM references (singletons from feature/local-llm-edition)
         this.localLLM = localLLMService;
-        this.localPipeline = threeStageLocalService;
+        this.ruleEngine = ruleEngine;
+        this.embeddingEngine = embeddingEngine;
+        this.clusteringEngine = clusteringEngine;
+        this.memoryService = memoryService;
     }
 
     // No-op kept for API compatibility
@@ -60,8 +62,8 @@ class AIService {
     }
 
     async categorizeMultipleTabs(tabs) {
-        // 120s — batch inference can take 60-90s for 15 tabs on consumer GPU
-        const GLOBAL_TIMEOUT_MS = 120000;
+        // 300s — batch inference can take longer since we generate per-tab summaries
+        const GLOBAL_TIMEOUT_MS = 300000;
         try {
             return await this._withTimeout(
                 this._categorizeMultipleTabsInner(tabs),
@@ -69,135 +71,119 @@ class AIService {
                 'AI timed out'
             );
         } catch (error) {
-            console.error(`[AI] ⏱️ Global timeout. Falling back to rule-based.`, error.message);
+            console.error(`[AI] ⏱️ Global timeout. Returning unassigned tabs.`, error.message);
             await this._markAiFailed();
-            const results = this.ruleBasedService.categorizeMultipleTabs(tabs);
-            return tabs.map(t => results.find(r => r.id === t.id) || t);
+            return tabs;
         }
     }
 
     async _categorizeMultipleTabsInner(tabs) {
-        console.log(`[AI] Categorizing ${tabs.length} tabs...`);
+        console.log(`[AI] Categorizing ${tabs.length} tabs via V1 Local Architecture...`);
 
-        // Tier 0: User corrections as instant rules (no model needed)
-        const { categorized, remaining } = await this.applyCorrectionsAsRules(tabs);
-        if (remaining.length === 0) return categorized;
+        // Step 1: Deterministic Rule Engine
+        const categorizedByRules = [];
+        const afterRules = [];
 
-        // Circuit breaker: skip to rule-based if Local LLM keeps crashing
-        if (!await this._isAiHealthy()) {
-            console.log('[AI] ⚠️ Circuit breaker tripped. Using rule-based fallback.');
-            const fallback = this.ruleBasedService.categorizeMultipleTabs(remaining);
-            const combined = [...categorized, ...fallback];
-            const map = new Map(combined.map(t => [t.id, t]));
+        for (const tab of tabs) {
+            const ruleMatch = await this.ruleEngine.getCategory(tab);
+            if (ruleMatch) {
+                categorizedByRules.push({
+                    ...tab,
+                    category: ruleMatch.category,
+                    categoryName: ruleMatch.category,
+                    emoji: emojiService.getEmojiForCategory(ruleMatch.category)
+                });
+            } else {
+                afterRules.push(tab);
+            }
+        }
+
+        if (afterRules.length === 0) return categorizedByRules;
+
+        // Step 2: Embedding Similarity Engine
+        const categorizedByEmbeddings = [];
+        const afterEmbeddings = [];
+
+        for (const tab of afterRules) {
+            const embedMatch = await this.embeddingEngine.categorizeTab(tab);
+            if (embedMatch) {
+                categorizedByEmbeddings.push({
+                    ...tab,
+                    category: embedMatch.category,
+                    categoryName: embedMatch.category,
+                    emoji: emojiService.getEmojiForCategory(embedMatch.category)
+                });
+            } else {
+                afterEmbeddings.push({
+                    ...tab,
+                    category: 'Uncategorized',
+                    categoryName: 'Uncategorized',
+                    emoji: '📂'
+                });
+            }
+        }
+
+        const allPreCategorized = [...categorizedByRules, ...categorizedByEmbeddings, ...afterEmbeddings];
+
+        // Step 3: Clustering Layer
+        const clusters = this.clusteringEngine.clusterTabs(allPreCategorized);
+
+        // Circuit breaker: skip to rule-based or return as is if Local LLM keeps crashing
+        if (!await this._isAiHealthy() || !this.localLLM.isReady) {
+            console.log('[AI] ⚠️ LLM not ready or circuit breaker tripped. Returning pre-clustered tabs.');
+            const map = new Map(allPreCategorized.map(t => [t.id, t]));
             return tabs.map(t => map.get(t.id) || t);
         }
 
-        // ── TIER 1: Local On-Device LLM (Gemma 2B via WebLLM) ─────────────────
-        if (this.localLLM.isReady) {
-            try {
-                console.log(`[AI] ✅ Using Local Gemma 2B for ${remaining.length} tabs...`);
-                const { categorizedTabs, summaries } = await this.localPipeline.run(remaining);
+        // Step 4: LLM Refinement Layer
+        console.log(`[AI] ✅ Using Local LLM to refine ${clusters.length} clusters...`);
+        const refinedTabs = [];
+        const context = {
+            frequentCategories: this.memoryService.getTopCategories(),
+            frequentDomains: this.memoryService.getTopDomains()
+        };
 
-                // Attach group summaries to each tab so CategoryCard can render them
-                const tabsWithSummaries = categorizedTabs.map(tab => {
-                    const groupSummary = summaries?.[tab.category];
-                    return groupSummary
-                        ? { ...tab, summary: groupSummary.summary, nextSteps: groupSummary.nextSteps }
-                        : tab;
-                });
+        for (const cluster of clusters) {
+            const refinement = await this.localLLM.refineCluster(cluster, context);
 
-                const combined = [...categorized, ...tabsWithSummaries];
-                const map = new Map(combined.map(t => [t.id, t]));
-                console.log('[AI] ✅ Local LLM categorization succeeded.');
-                return tabs.map(t => map.get(t.id) || t);
-            } catch (error) {
-                await this._markAiFailed();
-                console.warn('[AI] ❌ Local LLM failed, falling to rule-based...', error.message);
+            for (const tab of cluster.tabs) {
+                if (refinement) {
+                    refinedTabs.push({
+                        ...tab,
+                        category: refinement.groupName, // mapped to category for UI
+                        categoryName: refinement.groupName,
+                        emoji: refinement.emoji,
+                        intent: refinement.intent,
+                        summary: refinement.summary,
+                        nextSteps: refinement.nextSteps
+                    });
+                } else {
+                    refinedTabs.push(tab);
+                }
             }
-        } else {
-            console.log('[AI] ⏭️ Local LLM not ready (model not downloaded). Using rule-based fallback.');
         }
 
-        // ── TIER 2: Rule-based fallback ─────────────────────────────────────────
-        console.log('[AI] ⚠️ Using rule-based fallback.');
-        const fallback = this.ruleBasedService.categorizeMultipleTabs(remaining);
-        const combined = [...categorized, ...fallback];
-        const map = new Map(combined.map(t => [t.id, t]));
+        const map = new Map(refinedTabs.map(t => [t.id, t]));
         return tabs.map(t => map.get(t.id) || t);
     }
 
+    // Legacy method maintained for UI compatibility, now a no-op since MemoryService handles rules
     async applyCorrectionsAsRules(tabs) {
-        const categorized = [];
-        const remaining = [];
-        let corrections = [];
-
-        try {
-            // Get all corrections (or enough to cover common domains)
-            corrections = await this.storage.getCorrections('categorization', 100);
-        } catch (e) {
-            console.warn('Failed to load corrections for rules', e);
-        }
-
-        // Create a quick lookup map: hostname -> category
-        // Use most recent correction for each hostname
-        const ruleMap = new Map(); // hostname -> categoryName
-        // Reverse iterate to get newest first? getCorrections returns sorted by new desc.
-        // So iterate normal, verify uniqueness.
-        for (const c of corrections) {
-            if (!ruleMap.has(c.input)) {
-                ruleMap.set(c.input, c.output);
-            }
-        }
-
-        for (const tab of tabs) {
-            try {
-                const hostname = new URL(tab.url).hostname.replace('www.', '');
-                if (ruleMap.has(hostname)) {
-                    // Apply rule!
-                    const catName = ruleMap.get(hostname);
-                    categorized.push({
-                        ...tab,
-                        category: catName, // We might need to map name to an ID/Emoji too?
-                        categoryName: catName,
-                        // Simple emoji mapping fallback
-                        emoji: this.getEmojiForCategory(catName)
-                    });
-                } else {
-                    remaining.push(tab);
-                }
-            } catch (e) {
-                remaining.push(tab);
-            }
-        }
-
-        return { categorized, remaining };
+        return { categorized: [], remaining: tabs };
     }
 
-    getEmojiForCategory(category) {
-        return emojiService.getEmojiForCategory(category);
-    }
-
-    async learnFromCorrection(type, input, output) {
+    async learnFromCorrection(oldCategory, newCategory, tabs) {
         try {
-            await this.storage.saveCorrection({
-                type,
-                input,
-                output,
-                timestamp: Date.now()
-            });
-            console.log(`[AI Learning] Saved correction for ${input} -> ${output}`);
+            await this.memoryService.learnFromCorrection(oldCategory, newCategory, tabs);
+            console.log(`[AI Learning] Saved correction for ${newCategory}`);
         } catch (e) {
             console.error('Failed to save correction', e);
         }
     }
-
     async analyzeProject(projectPromise) {
         const project = await Promise.resolve(projectPromise);
-        if (!project || !project.tabs || project.tabs.length === 0) return project;
-        // Rule-based fallback only — cloud providers removed
-        return this.ruleBasedService.analyzeProjectFallback(project);
+        return project;
     }
-
 }
 
 // Singleton — one instance per JS runtime, preserving in-memory circuit breaker state

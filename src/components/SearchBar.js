@@ -42,3 +42,4 @@ const SearchBar = ({ searchQuery, onSearchChange }) => {
 };
 
 export default SearchBar;
+

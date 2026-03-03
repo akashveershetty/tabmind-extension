@@ -19,6 +19,10 @@ const signupModal = document.getElementById('signup-modal');
 document.addEventListener('DOMContentLoaded', function() {
     setupEventListeners();
     loadInitialTabs();
+    
+    // Hide sign-up bar by default (can be toggled later)
+    // To show sign-up bar: call showSignupBar() or toggleSignupBar()
+    hideSignupBar();
 });
 
 function setupEventListeners() {
@@ -42,6 +46,45 @@ function setupEventListeners() {
             closeSignupModal();
         }
     });
+    
+    // Add event delegation for dynamically created buttons
+    document.addEventListener('click', function(e) {
+        // Edit category button
+        if (e.target.classList.contains('edit-category-btn')) {
+            const categoryId = e.target.getAttribute('data-category-id');
+            startEditCategory(categoryId);
+        }
+        
+        // Delete category button
+        if (e.target.classList.contains('delete-category-btn')) {
+            const categoryId = e.target.getAttribute('data-category-id');
+            deleteCategory(categoryId);
+        }
+        
+        // Save category edit button
+        if (e.target.classList.contains('save-category-btn')) {
+            const categoryId = e.target.getAttribute('data-category-id');
+            saveCategoryEdit(categoryId);
+        }
+        
+        // Cancel category edit button
+        if (e.target.classList.contains('cancel-category-btn')) {
+            const categoryId = e.target.getAttribute('data-category-id');
+            cancelCategoryEdit(categoryId);
+        }
+        
+        // Create category button
+        if (e.target.closest('#create-category-btn')) {
+            showCreateCategoryModal();
+        }
+    });
+    
+    // Add event delegation for favicon error handling
+    document.addEventListener('error', function(e) {
+        if (e.target.classList.contains('tab-favicon')) {
+            e.target.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="%23666"/></svg>';
+        }
+    }, true);
     
     // Load saved data
     loadSavedData();
@@ -110,6 +153,19 @@ function updateLastAnalyzedDisplay() {
     }
 }
 
+// Sign-up bar toggle functions
+function showSignupBar() {
+    signupBar.classList.add('show');
+}
+
+function hideSignupBar() {
+    signupBar.classList.remove('show');
+}
+
+function toggleSignupBar() {
+    signupBar.classList.toggle('show');
+}
+
 // Modal functions
 function openSignupModal() {
     signupModal.classList.add('show');
@@ -154,20 +210,39 @@ async function signUpWithGoogle() {
     try {
         console.log('Signing up with Google...');
         
-        // Use Google Identity Services for OAuth
-        if (typeof google !== 'undefined' && google.accounts) {
-            const client = google.accounts.oauth2.initCodeClient({
-                client_id: 'YOUR_GOOGLE_CLIENT_ID', // Replace with actual client ID
-                scope: 'openid email profile',
-                ux_mode: 'popup',
-                callback: handleGoogleAuth
+        // For now, use mock implementation until Google OAuth is properly configured
+        console.log('Using mock Google signup (OAuth setup required)');
+        await mockGoogleSignup();
+        
+        // TODO: Uncomment when Google OAuth is properly configured
+        /*
+        if (chrome.identity) {
+            const redirectUrl = chrome.identity.getRedirectURL();
+            const clientId = 'YOUR_GOOGLE_CLIENT_ID'; // Replace with actual client ID
+            const scopes = ['openid', 'email', 'profile'];
+            
+            const authUrl = `https://accounts.google.com/oauth/authorize?` +
+                `client_id=${clientId}&` +
+                `response_type=code&` +
+                `scope=${scopes.join(' ')}&` +
+                `redirect_uri=${encodeURIComponent(redirectUrl)}&` +
+                `access_type=offline`;
+            
+            chrome.identity.launchWebAuthFlow({
+                url: authUrl,
+                interactive: true
+            }, (responseUrl) => {
+                if (responseUrl) {
+                    handleGoogleAuth(responseUrl);
+                } else {
+                    console.error('Google auth failed');
+                    showError('Failed to sign up with Google');
+                }
             });
-            client.requestCode();
         } else {
-            // Fallback for development
-            console.log('Google OAuth not available, using mock signup');
             await mockGoogleSignup();
         }
+        */
     } catch (error) {
         console.error('Google signup error:', error);
         showError('Failed to sign up with Google');
@@ -178,17 +253,39 @@ async function signInWithGoogle() {
     try {
         console.log('Signing in with Google...');
         
-        if (typeof google !== 'undefined' && google.accounts) {
-            const client = google.accounts.oauth2.initCodeClient({
-                client_id: 'YOUR_GOOGLE_CLIENT_ID', // Replace with actual client ID
-                scope: 'openid email profile',
-                ux_mode: 'popup',
-                callback: handleGoogleAuth
+        // For now, use mock implementation until Google OAuth is properly configured
+        console.log('Using mock Google signin (OAuth setup required)');
+        await mockGoogleSignin();
+        
+        // TODO: Uncomment when Google OAuth is properly configured
+        /*
+        if (chrome.identity) {
+            const redirectUrl = chrome.identity.getRedirectURL();
+            const clientId = 'YOUR_GOOGLE_CLIENT_ID'; // Replace with actual client ID
+            const scopes = ['openid', 'email', 'profile'];
+            
+            const authUrl = `https://accounts.google.com/oauth/authorize?` +
+                `client_id=${clientId}&` +
+                `response_type=code&` +
+                `scope=${scopes.join(' ')}&` +
+                `redirect_uri=${encodeURIComponent(redirectUrl)}&` +
+                `access_type=offline`;
+            
+            chrome.identity.launchWebAuthFlow({
+                url: authUrl,
+                interactive: true
+            }, (responseUrl) => {
+                if (responseUrl) {
+                    handleGoogleAuth(responseUrl);
+                } else {
+                    console.error('Google auth failed');
+                    showError('Failed to sign in with Google');
+                }
             });
-            client.requestCode();
         } else {
             await mockGoogleSignin();
         }
+        */
     } catch (error) {
         console.error('Google signin error:', error);
         showError('Failed to sign in with Google');
@@ -280,13 +377,25 @@ async function signInWithEmail() {
 }
 
 // OAuth handlers
-function handleGoogleAuth(response) {
-    console.log('Google auth response:', response);
-    // Process Google OAuth response
-    isSignedIn = true;
-    closeSignupModal();
-    showSignedInState();
-    loadTabsFromCloud();
+function handleGoogleAuth(responseUrl) {
+    console.log('Google auth response URL:', responseUrl);
+    
+    // Extract authorization code from URL
+    const urlParams = new URLSearchParams(responseUrl.split('?')[1]);
+    const code = urlParams.get('code');
+    
+    if (code) {
+        console.log('Authorization code received:', code);
+        // Here you would typically exchange the code for tokens
+        // For now, we'll just mark as signed in
+        isSignedIn = true;
+        closeSignupModal();
+        showSignedInState();
+        loadTabsFromCloud();
+    } else {
+        console.error('No authorization code in response');
+        showError('Failed to authenticate with Google');
+    }
 }
 
 function handleAppleAuth(data) {
@@ -300,19 +409,23 @@ function handleAppleAuth(data) {
 
 // Mock functions for development
 async function mockGoogleSignup() {
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    console.log('Mock Google signup - simulating OAuth flow...');
+    await new Promise(resolve => setTimeout(resolve, 1500));
     isSignedIn = true;
     closeSignupModal();
     showSignedInState();
     await loadTabsFromCloud();
+    console.log('Mock Google signup completed successfully');
 }
 
 async function mockGoogleSignin() {
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    console.log('Mock Google signin - simulating OAuth flow...');
+    await new Promise(resolve => setTimeout(resolve, 1500));
     isSignedIn = true;
     closeSignupModal();
     showSignedInState();
     await loadTabsFromCloud();
+    console.log('Mock Google signin completed successfully');
 }
 
 async function mockAppleSignup() {
@@ -533,15 +646,25 @@ function displayResults(tabs) {
         
         for (const [categoryId, categoryTabs] of Object.entries(categories)) {
             const category = categoryTabs[0];
+            const isUncategorized = categoryId === 'uncategorized';
+            const actionButtons = isUncategorized ? '' : `
+                <div class="category-actions">
+                    <button class="category-action edit-category-btn" data-category-id="${categoryId}" title="Rename">✏️</button>
+                    <button class="category-action delete-category-btn" data-category-id="${categoryId}" title="Delete">🗑️</button>
+                </div>
+            `;
+            
             html += `
                 <div class="category-card" data-category-id="${categoryId}">
                     <div class="category-header">
-                        <div class="category-title">${category.categoryName}</div>
+                        <div class="category-title" id="category-title-${categoryId}">${category.categoryName}</div>
+                        <input type="text" class="category-edit-input" id="category-edit-${categoryId}" value="${category.categoryName}" style="display: none;">
                         <div class="category-count">${categoryTabs.length}</div>
-                        <div class="category-actions">
-                            <button class="category-action" onclick="renameCategory('${categoryId}')" title="Rename">✏️</button>
-                            <button class="category-action" onclick="deleteCategory('${categoryId}')" title="Delete">🗑️</button>
-                        </div>
+                        ${actionButtons}
+                    </div>
+                    <div class="category-edit-buttons" id="category-edit-buttons-${categoryId}" style="display: none;">
+                        <button class="category-edit-btn save save-category-btn" data-category-id="${categoryId}">Save</button>
+                        <button class="category-edit-btn cancel cancel-category-btn" data-category-id="${categoryId}">Cancel</button>
                     </div>
                     <div class="category-tabs" data-category-id="${categoryId}">
                         ${categoryTabs.map(tab => createTabHTML(tab)).join('')}
@@ -555,7 +678,7 @@ function displayResults(tabs) {
         
         // Add create category button
         html += `
-            <div class="create-category" onclick="showCreateCategoryModal()">
+            <div class="create-category" id="create-category-btn">
                 <div class="create-category-icon">➕</div>
                 <div class="create-category-text">Create New Category</div>
             </div>
@@ -592,7 +715,7 @@ function createTabHTML(tab) {
     
     return `
         <div class="tab-item" data-tab-id="${tab.id}">
-            <img src="${tab.favicon}" class="tab-favicon" onerror="this.src='data:image/svg+xml,<svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 16 16&quot;><rect width=&quot;16&quot; height=&quot;16&quot; fill=&quot;%23666&quot;/></svg>'">
+            <img src="${tab.favicon}" class="tab-favicon" data-tab-id="${tab.id}">
             <div class="tab-content">
                 <div class="tab-title">${tab.title}</div>
                 <div class="tab-domain">${tab.domain}</div>
@@ -762,54 +885,227 @@ function getCategoryById(categoryId) {
 }
 
 // Category management functions
-function renameCategory(categoryId) {
-    const newName = prompt('Enter new category name:', getCategoryById(categoryId)?.name || '');
-    if (newName && newName.trim()) {
-        // Update in custom categories
-        let category = customCategories.find(cat => cat.id === categoryId);
-        if (!category) {
-            // Create new custom category
-            category = {
-                id: categoryId,
-                name: newName.trim(),
-                color: getCategoryById(categoryId)?.color || '#6b7280'
-            };
-            customCategories.push(category);
-        } else {
-            category.name = newName.trim();
+function startEditCategory(categoryId) {
+    const titleElement = document.getElementById(`category-title-${categoryId}`);
+    const inputElement = document.getElementById(`category-edit-${categoryId}`);
+    const buttonsElement = document.getElementById(`category-edit-buttons-${categoryId}`);
+    
+    if (titleElement && inputElement && buttonsElement) {
+        // Hide title, show input and buttons
+        titleElement.style.display = 'none';
+        inputElement.style.display = 'block';
+        buttonsElement.style.display = 'flex';
+        
+        // Focus and select text
+        inputElement.focus();
+        inputElement.select();
+        
+        // Add keyboard event listeners
+        inputElement.onkeydown = function(e) {
+            if (e.key === 'Enter') {
+                saveCategoryEdit(categoryId);
+            } else if (e.key === 'Escape') {
+                cancelCategoryEdit(categoryId);
+            }
+        };
+    }
+}
+
+function saveCategoryEdit(categoryId) {
+    const titleElement = document.getElementById(`category-title-${categoryId}`);
+    const inputElement = document.getElementById(`category-edit-${categoryId}`);
+    const buttonsElement = document.getElementById(`category-edit-buttons-${categoryId}`);
+    
+    if (titleElement && inputElement && buttonsElement) {
+        const newName = inputElement.value.trim();
+        
+        if (newName && newName !== titleElement.textContent) {
+            // Update in custom categories
+            let category = customCategories.find(cat => cat.id === categoryId);
+            if (!category) {
+                // Create new custom category
+                category = {
+                    id: categoryId,
+                    name: newName,
+                    color: getCategoryById(categoryId)?.color || '#6b7280'
+                };
+                customCategories.push(category);
+            } else {
+                category.name = newName;
+            }
+            
+            // Update tabs in this category
+            categorizedTabs.forEach(tab => {
+                if (tab.category === categoryId) {
+                    tab.categoryName = newName;
+                }
+            });
+            
+            // Update display
+            titleElement.textContent = newName;
+            inputElement.value = newName;
+            
+            // Save changes
+            saveChanges();
         }
         
-        // Update tabs in this category
-        categorizedTabs.forEach(tab => {
-            if (tab.category === categoryId) {
-                tab.categoryName = newName.trim();
-            }
-        });
+        // Hide input, show title
+        titleElement.style.display = 'block';
+        inputElement.style.display = 'none';
+        buttonsElement.style.display = 'none';
         
-        // Re-display and save
-        displayResults(categorizedTabs);
-        saveChanges();
+        // Remove event listeners
+        inputElement.onkeydown = null;
+    }
+}
+
+function cancelCategoryEdit(categoryId) {
+    const titleElement = document.getElementById(`category-title-${categoryId}`);
+    const inputElement = document.getElementById(`category-edit-${categoryId}`);
+    const buttonsElement = document.getElementById(`category-edit-buttons-${categoryId}`);
+    
+    if (titleElement && inputElement && buttonsElement) {
+        // Reset input value
+        inputElement.value = titleElement.textContent;
+        
+        // Hide input, show title
+        titleElement.style.display = 'block';
+        inputElement.style.display = 'none';
+        buttonsElement.style.display = 'none';
+        
+        // Remove event listeners
+        inputElement.onkeydown = null;
     }
 }
 
 function deleteCategory(categoryId) {
-    if (confirm('Are you sure you want to delete this category? Tabs will be moved to Uncategorized.')) {
-        // Move tabs to uncategorized
-        categorizedTabs.forEach(tab => {
-            if (tab.category === categoryId) {
-                tab.category = 'uncategorized';
-                tab.categoryName = 'Uncategorized';
-                tab.categoryColor = '#6b7280';
+    const category = getCategoryById(categoryId);
+    const categoryName = category?.name || 'this category';
+    const tabCount = categorizedTabs.filter(tab => tab.category === categoryId).length;
+    
+    // Create custom confirmation dialog
+    showDeleteConfirmation(categoryName, tabCount).then(confirmed => {
+        if (confirmed) {
+            // Move tabs to uncategorized
+            categorizedTabs.forEach(tab => {
+                if (tab.category === categoryId) {
+                    tab.category = 'uncategorized';
+                    tab.categoryName = 'Uncategorized';
+                    tab.categoryColor = '#6b7280';
+                }
+            });
+            
+            // Remove from custom categories
+            customCategories = customCategories.filter(cat => cat.id !== categoryId);
+            
+            // Re-display and save
+            displayResults(categorizedTabs);
+            saveChanges();
+            
+            console.log(`Deleted category: ${categoryName}`);
+        }
+    });
+}
+
+function showDeleteConfirmation(categoryName, tabCount) {
+    // Create modal overlay
+    const modal = document.createElement('div');
+    modal.style.cssText = `
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 3000;
+    `;
+    
+    // Create modal content
+    const modalContent = document.createElement('div');
+    modalContent.style.cssText = `
+        background: white;
+        border-radius: 12px;
+        padding: 24px;
+        max-width: 400px;
+        width: 90%;
+        text-align: center;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+    `;
+    
+    modalContent.innerHTML = `
+        <div style="font-size: 24px; margin-bottom: 16px;">⚠️</div>
+        <h3 style="font-size: 18px; font-weight: 600; color: #1e293b; margin-bottom: 8px;">
+            Delete Category
+        </h3>
+        <p style="color: #64748b; margin-bottom: 20px; line-height: 1.5;">
+            Are you sure you want to delete <strong>"${categoryName}"</strong>?<br>
+            ${tabCount} tab${tabCount !== 1 ? 's' : ''} will be moved to Uncategorized.
+        </p>
+        <div style="display: flex; gap: 12px; justify-content: center;">
+            <button id="cancel-delete" style="
+                background: #f1f5f9;
+                color: #64748b;
+                border: none;
+                padding: 10px 20px;
+                border-radius: 8px;
+                font-size: 14px;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.2s;
+            ">Cancel</button>
+            <button id="confirm-delete" style="
+                background: #ef4444;
+                color: white;
+                border: none;
+                padding: 10px 20px;
+                border-radius: 8px;
+                font-size: 14px;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.2s;
+            ">Delete Category</button>
+        </div>
+    `;
+    
+    modal.appendChild(modalContent);
+    document.body.appendChild(modal);
+    
+    // Return promise that resolves with user's choice
+    return new Promise((resolve) => {
+        const cancelBtn = document.getElementById('cancel-delete');
+        const confirmBtn = document.getElementById('confirm-delete');
+        
+        cancelBtn.addEventListener('click', () => {
+            document.body.removeChild(modal);
+            resolve(false);
+        });
+        
+        confirmBtn.addEventListener('click', () => {
+            document.body.removeChild(modal);
+            resolve(true);
+        });
+        
+        // Close on overlay click
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                document.body.removeChild(modal);
+                resolve(false);
             }
         });
         
-        // Remove from custom categories
-        customCategories = customCategories.filter(cat => cat.id !== categoryId);
-        
-        // Re-display and save
-        displayResults(categorizedTabs);
-        saveChanges();
-    }
+        // Close on Escape key
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') {
+                document.body.removeChild(modal);
+                document.removeEventListener('keydown', handleEscape);
+                resolve(false);
+            }
+        };
+        document.addEventListener('keydown', handleEscape);
+    });
 }
 
 function showCreateCategoryModal() {

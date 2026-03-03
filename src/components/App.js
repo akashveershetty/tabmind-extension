@@ -122,10 +122,25 @@ const App = () => {
     setShowLocalAIModal(false);
     analytics.track('local_ai_enabled');
     toast.success('🧠 Local AI is ready! Your tabs will now be analyzed on-device.');
+
+    // Automatically resume analysis if this was triggered natively
+    // We pass `true` to immediately bypass the stale `localAIReady` state closure
+    setTimeout(() => {
+      handleAnalyzeTabs(true);
+    }, 500);
   };
 
   // V2: Direct categorization flow (no draft review step)
-  const handleAnalyzeTabs = async () => {
+  const handleAnalyzeTabs = async (bypassReadyCheck = false) => {
+    // Prevent React MouseEvents from acting as truthy bypass flags
+    const bypass = typeof bypassReadyCheck === 'boolean' ? bypassReadyCheck : false;
+
+    // 1. Enforce Local AI model initialization first
+    if (!localAIReady && !bypass) {
+      setShowLocalAIModal(true);
+      return; // Stop flow. After download, onReady will trigger the rest if we track intent.
+    }
+
     console.log('[App] Starting V2 analysis...');
     setIsLoading(true);
 
@@ -246,10 +261,26 @@ const App = () => {
   const handleReanalyzeProject = async (projectId) => {
     setIsLoading(true);
     try {
-      const updated = await projectService.reanalyzeProject(projectId);
-      setActiveProject(updated);
-      analytics.track('reanalyze_project', { projectId });
-      toast.success('Project re-analyzed');
+      if (projectId) {
+        // Specific Project Re-analysis
+        const updated = await projectService.reanalyzeProject(projectId);
+        setActiveProject(updated);
+        analytics.track('reanalyze_project', { projectId });
+        toast.success('Project re-analyzed');
+      } else {
+        // Global Re-analysis (Currently not bound to a UI button but preserved for safety)
+        let freshTabs = [];
+        if (useDemoData) {
+          const demoService = new DemoDataService();
+          freshTabs = demoService.getDemoTabs();
+        } else {
+          freshTabs = await captureTabs();
+        }
+        await projectService.reanalyzeAllTabs(freshTabs);
+        analytics.track('reanalyze_all_tabs_triggered');
+        toast.success('Workspace re-analyzed! Manual changes preserved.');
+        setActiveProject(null);
+      }
       refreshProjects();
     } catch (e) {
       console.error(e);
@@ -279,7 +310,7 @@ const App = () => {
   return (
     <ErrorBoundary>
       <div className="h-full flex flex-col bg-gray-50 min-h-screen">
-        <Toaster position="top-center" />
+        <Toaster position="top-center" closeButton />
 
         {/* Local AI Download Modal (full-screen overlay) */}
         {showLocalAIModal && (
@@ -300,9 +331,6 @@ const App = () => {
         {!activeProject && (
           <Header
             onAnalyzeTabs={handleAnalyzeTabs}
-            localAIReady={localAIReady}
-            localAILoading={localAILoading}
-            onEnableLocalAI={() => setShowLocalAIModal(true)}
           />
         )}
 

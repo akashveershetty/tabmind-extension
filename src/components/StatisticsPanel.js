@@ -179,3 +179,4 @@ const StatisticsPanel = ({ statistics, onClose }) => {
 };
 
 export default StatisticsPanel;
+

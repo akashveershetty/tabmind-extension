@@ -250,3 +250,4 @@ class TabMindContent {
 
 // Initialize content script
 new TabMindContent();
+

@@ -52,6 +52,29 @@ function extractFirstJsonObject(text) {
 }
 
 /**
+ * Extracts the FIRST complete JSON array from a string using bracket-counting.
+ * Stops at the first balanced closing bracket, ignoring trailing commentary.
+ */
+function extractFirstJsonArray(text) {
+    const start = text.indexOf('[');
+    if (start === -1) return null;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+        const ch = text[i];
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\' && inString) { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (!inString) {
+            if (ch === '[') depth++;
+            if (ch === ']') { depth--; if (depth === 0) return text.slice(start, i + 1); }
+        }
+    }
+    return null; // No complete array found (truncated)
+}
+
+/**
  * Try JSON.parse, then attempt to fix truncated output by:
  *   1. Removing trailing commas before ] or }
  *   2. Closing any open string, arrays, and objects
@@ -241,10 +264,11 @@ class LocalLLMService {
 
         // Extract JSON array — use first '[' to first balanced ']'
         // Also handle truncated arrays with repairAndParse
+        const extracted = extractFirstJsonArray(raw);
         const arrStart = raw.indexOf('[');
         if (arrStart === -1) throw new Error('[LocalLLM] No JSON array in batch response');
         // Wrap in a helper object so repairAndParse can close brackets
-        const arrRaw = raw.slice(arrStart);
+        const arrRaw = extracted || raw.slice(arrStart);
         const arrFixed = repairAndParse('{"a":' + arrRaw + '}');
         if (!arrFixed?.a) throw new Error('[LocalLLM] Could not parse batch JSON array');
         const results = arrFixed.a;
@@ -261,6 +285,75 @@ class LocalLLMService {
     }
 
 
+    /**
+     * V1 Architecture - Step 4: LLM Refinement Layer
+     * Refines a pre-clustered group of tabs.
+     * @param {Object} cluster - { baseCategory, tabs }
+     * @param {Object} context - { frequentCategories, frequentDomains }
+     */
+    async refineCluster(cluster, context) {
+        if (!this.isReady || !this.engine) return null;
+
+        const tabList = cluster.tabs
+            .slice(0, 15) // prevent context overflow
+            .map(t => `- ${t.title?.substring(0, 100) || 'Untitled'} (${t.url})`)
+            .join('\n');
+
+        const systemPrompt = `You are an AI assistant organizing a user's browser tabs.
+CRITICAL RULES:
+1. DO NOT hallucinate or guess topics (e.g. do not invent "Yosemite" if it is not in the tabs). Base your analysis strictly on the provided tab titles and URLs.
+2. Address the user directly using "you" and "your" (e.g. "You are researching...", "Your next step..."). NEVER use the phrase "The user".
+3. Return ONLY strict JSON matching the exact schema below. Do not use markdown fences.
+
+Schema:
+{
+  "groupName": "A short, meaningful name for this group based ONLY on the tabs",
+  "emoji": "A single relevant emoji (e.g. 💻)",
+  "intent": "One of: Execution, Research, Monitoring, Planning, Casual",
+  "summary": "1-2 sentences summarizing what you are doing with these tabs",
+  "nextSteps": ["Specific step 1", "Specific step 2", "Specific step 3"],
+  "confidence": 0.9
+}`;
+
+        const userPrompt = `User Context:
+Frequent Categories: ${context?.frequentCategories?.map(c => c.name).join(', ') || 'None'}
+Frequent Domains: ${context?.frequentDomains?.join(', ') || 'None'}
+
+Grouped Tabs (Base Category: ${cluster.baseCategory}):
+${tabList}
+
+Analyze these tabs and return the JSON object according to the schema.`;
+
+        try {
+            const response = await this.engine.chat.completions.create({
+                messages: safeMessages([
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: userPrompt }
+                ]),
+                temperature: 0.1, // Very low temp to prevent hallucinations and enforce strict structure
+                max_tokens: 400,
+            });
+            const raw = response.choices?.[0]?.message?.content?.trim();
+            if (!raw) return null;
+
+            const extracted = extractFirstJsonObject(raw);
+            const parsed = repairAndParse(extracted || raw);
+
+            if (!parsed) return null;
+
+            return {
+                groupName: parsed.groupName || cluster.baseCategory,
+                emoji: parsed.emoji || '📂',
+                intent: parsed.intent || 'Casual',
+                summary: parsed.summary || '',
+                nextSteps: Array.isArray(parsed.nextSteps) ? parsed.nextSteps : (parsed.nextSteps ? [parsed.nextSteps] : []),
+                confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5
+            };
+        } catch (e) {
+            console.warn('[LocalLLM] Cluster refinement failed:', e.message);
+            return null;
+        }
+    }
 
     /**
      * Generate a concise summary and actionable next steps for a group of tabs.
@@ -282,18 +375,30 @@ class LocalLLMService {
 
         // Concise fill-in-the-blank prompt — small models do better with direct templates
         // than long few-shot examples they tend to echo verbatim.
-        const prompt = `Tabs in group "${groupName}":
+        const systemPrompt = `You are a strict, hyper-literal AI assistant.
+CRITICAL RULES:
+1. Base your summary STRICTLY and ONLY on the provided tabs. 
+2. DO NOT make up any context. DO NOT talk about Yosemite, trip planning, or anything else unless it is explicitly in the tab titles.
+3. Address the user directly using "You" (e.g. "You are researching...", "You are reading about..."). NEVER use the phrase "The user".
+4. Return ONLY valid JSON.
+
+Schema:
+{"summary":"A 1 sentence summary of what you are doing, based STRICTLY on the tabs (Start with 'You are...')","nextSteps":["Concrete step 1","Concrete step 2"]}`;
+
+        const userPrompt = `Analyze the following tabs in the group "${groupName}":
+
 ${tabList}
 
-In one sentence: what is the user trying to accomplish with these tabs?
-Then give exactly 2 concrete next steps (be specific to these tabs, not generic advice).
-Return ONLY this JSON, nothing else:
-{"summary":"...","nextSteps":["...","..."]}`;
+What are you trying to accomplish with THESE SPECIFIC tabs? Give exactly 2 concrete next steps based ONLY on these tabs.
+Return ONLY the JSON object.`;
 
         try {
             const response = await this.engine.chat.completions.create({
-                messages: safeMessages([{ role: 'user', content: prompt }]),
-                temperature: 0.3,
+                messages: safeMessages([
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: userPrompt }
+                ]),
+                temperature: 0.1,
                 max_tokens: 200,
             });
             const raw = response.choices?.[0]?.message?.content?.trim();

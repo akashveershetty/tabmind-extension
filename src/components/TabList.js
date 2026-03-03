@@ -90,7 +90,7 @@ const TabList = ({
             <Filter className="w-4 h-4 text-gray-500" />
             <span className="text-sm font-medium text-gray-700">Sort by:</span>
           </div>
-          
+
           <div className="flex space-x-2">
             {[
               { key: 'category', label: 'Category' },
@@ -101,11 +101,10 @@ const TabList = ({
               <button
                 key={key}
                 onClick={() => handleSortChange(key)}
-                className={`px-3 py-1 text-sm font-medium rounded-md transition-colors ${
-                  sortBy === key
+                className={`px-3 py-1 text-sm font-medium rounded-md transition-colors ${sortBy === key
                     ? 'bg-blue-100 text-blue-700'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+                  }`}
               >
                 {label} {getSortIcon(key)}
               </button>
@@ -121,7 +120,8 @@ const TabList = ({
             {/* Group Header */}
             <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-900">
+                <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                  <span>{groupTabs[0]?.emoji || '📂'}</span>
                   {groupName}
                 </h3>
                 <span className="text-xs text-gray-500">
@@ -170,3 +170,4 @@ const TabList = ({
 };
 
 export default TabList;
+

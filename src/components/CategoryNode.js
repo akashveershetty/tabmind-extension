@@ -75,3 +75,4 @@ const CategoryNode = ({ category, isCollapsed, onToggle, hasTabs }) => {
 };
 
 export default CategoryNode;
+
