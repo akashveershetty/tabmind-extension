@@ -6,6 +6,7 @@ import ruleEngine from './ruleEngine';
 import embeddingEngine from './embeddingEngine';
 import clusteringEngine from './clusteringEngine';
 import memoryService from './memoryService';
+import { trackEvent } from '../utils/analytics';
 
 class AIService {
     constructor() {
@@ -131,6 +132,7 @@ class AIService {
         // Circuit breaker: skip to rule-based or return as is if Local LLM keeps crashing
         if (!await this._isAiHealthy() || !this.localLLM.isReady) {
             console.log('[AI] ⚠️ LLM not ready or circuit breaker tripped. Returning pre-clustered tabs.');
+            trackEvent('ai_fallback_used');
             const map = new Map(allPreCategorized.map(t => [t.id, t]));
             return tabs.map(t => map.get(t.id) || t);
         }

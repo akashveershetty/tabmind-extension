@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import analytics from '../services/analyticsService';
+import { trackEvent } from '../utils/analytics';
 
 export function useTabCategorization(apiKey) {
     const [categorizedTabs, setCategorizedTabs] = useState([]);
@@ -40,6 +41,7 @@ export function useTabCategorization(apiKey) {
                 tabCount: tabs.length,
                 status: 'success'
             });
+            trackEvent('tab_categorized');
 
             // Set final state
             setCategorizedTabs(finalResults);
