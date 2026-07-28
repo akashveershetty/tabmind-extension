@@ -9,7 +9,7 @@
  * We combine Analysis (Stage 1) and Grouping (Stage 2) into one call for performance (latency < 18s).
  * Goal: Organize by INTENT, detect TRANSIENT tabs, and assign meaningful categories.
  */
-export const BATCH_CATEGORIZATION_PROMPT = `You are TabMind. Organize these browser tabs into the FEWEST number of meaningful groups possible. 
+export const BATCH_CATEGORIZATION_PROMPT = `You are Wren AI. Organize these browser tabs into the FEWEST number of meaningful groups possible. 
 Goal: Combat tab clutter by consolidating related tabs into broad "Projects" or "Contexts".
 
 CORE PRINCIPLE (NON-NEGOTIABLE):
@@ -111,7 +111,7 @@ Input tabs:`;
  * STAGE 3: Project Analysis & Insights
  * Goal: Generate concise, actionable insights with a "Gen-Z / Sharp Friend" tone.
  */
-export const PROJECT_ANALYSIS_PROMPT = `You are TabMind. Generate insights that help users take action and close loops.
+export const PROJECT_ANALYSIS_PROMPT = `You are Wren AI. Generate insights that help users take action and close loops.
 
 Group: "{category}"
 Intent: "{intent}"

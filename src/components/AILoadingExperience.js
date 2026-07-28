@@ -181,11 +181,11 @@ export function AILoadingExperience({ progress, onComplete }) {
 function TipsCarousel() {
     const [index, setIndex] = useState(0);
     const tips = [
-        "💡 TabMind groups by what you're doing, not just website names.",
-        "💡 You can rename any project by clicking its title.",
-        "💡 Right-click a tab to move it to another project.",
+        "💡 Wren AI groups by what you're doing, not just website names.",
+        "⚡ Context recovery: resume work sessions without cognitive friction.",
+        "🔒 Wren AI runs locally & securely in your browser.",
         "💡 Merge multiple small projects into one big workflow.",
-        "💡 TabMind runs locally & securely in your browser."
+        "💡 Wren AI runs locally & securely in your browser."
     ];
 
     useEffect(() => {

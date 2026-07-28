@@ -25,7 +25,7 @@ class ErrorBoundary extends React.Component {
                     <div className="text-4xl mb-4">😵</div>
                     <h2 className="text-lg font-semibold text-gray-800 mb-2">Something went wrong</h2>
                     <p className="text-sm text-gray-500 mb-4 max-w-xs">
-                        TabMind ran into an unexpected error. Try refreshing.
+                        Wren AI ran into an unexpected error. Try refreshing.
                     </p>
                     <button
                         onClick={this.handleReset}

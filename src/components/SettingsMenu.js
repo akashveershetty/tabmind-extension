@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Trash2, Code, Brain, BookOpen, Cpu } from 'lucide-react';
+import { Settings, Trash2, Brain, BookOpen, Cpu, Key, Layers, ToggleLeft, ToggleRight, X, Shield, Sparkles } from 'lucide-react';
 import analytics from '../services/analyticsService';
 import localLLMService from '../services/localLLMService';
 import continuousLearning from '../services/continuousLearning';
 
-export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
-    const [isOpen, setIsOpen] = useState(false);
+export default function SettingsMenu({ onClearData, onClose }) {
+    const [isOpen, setIsOpen] = useState(true);
     const menuRef = useRef(null);
 
     const [localAIReady, setLocalAIReady] = useState(false);
@@ -14,140 +14,224 @@ export default function SettingsMenu({ onClearData, onEnableLocalAI }) {
     const [learningStats, setLearningStats] = useState(null);
     const [clearingLearning, setClearingLearning] = useState(false);
 
+    // API Keys & Provider settings
+    const [aiProvider, setAiProvider] = useState('auto');
+    const [openaiKey, setOpenaiKey] = useState('');
+    const [anthropicKey, setAnthropicKey] = useState('');
+    const [geminiKey, setGeminiKey] = useState('');
+    const [autoCloseTabs, setAutoCloseTabs] = useState(false);
+    const [keysSaved, setKeysSaved] = useState(false);
+
     useEffect(() => {
-        if (isOpen) {
-            setLocalAIReady(localLLMService.isReady);
-            continuousLearning.getCustomInstructions().then(setCustomInstructions);
-            continuousLearning.getStats().then(setLearningStats);
+        setLocalAIReady(localLLMService.isReady);
+        continuousLearning.getCustomInstructions().then(setCustomInstructions);
+        continuousLearning.getStats().then(setLearningStats);
+
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            chrome.storage.local.get([
+                'ai_provider',
+                'openai_api_key',
+                'anthropic_api_key',
+                'gemini_api_key',
+                'auto_close_grouped_tabs'
+            ], (res) => {
+                if (res.ai_provider) setAiProvider(res.ai_provider);
+                if (res.openai_api_key) setOpenaiKey(res.openai_api_key);
+                if (res.anthropic_api_key) setAnthropicKey(res.anthropic_api_key);
+                if (res.gemini_api_key) setGeminiKey(res.gemini_api_key);
+                if (res.auto_close_grouped_tabs !== undefined) setAutoCloseTabs(res.auto_close_grouped_tabs);
+            });
         }
-    }, [isOpen]);
+    }, []);
 
-    useEffect(() => {
-        const handleClickOutside = (e) => {
-            if (menuRef.current && !menuRef.current.contains(e.target)) setIsOpen(false);
-        };
-        if (isOpen) document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [isOpen]);
-
+    const handleSaveApiKeys = () => {
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            chrome.storage.local.set({
+                ai_provider: aiProvider,
+                openai_api_key: openaiKey.trim(),
+                anthropic_api_key: anthropicKey.trim(),
+                gemini_api_key: geminiKey.trim(),
+                auto_close_grouped_tabs: autoCloseTabs
+            }, () => {
+                setKeysSaved(true);
+                setTimeout(() => setKeysSaved(false), 2000);
+            });
+        }
+    };
 
     const handleClearClick = () => {
         if (window.confirm('Clear all saved projects and tab data? This cannot be undone.')) {
-            onClearData();
-            setIsOpen(false);
+            onClearData?.();
+            onClose?.();
         }
     };
 
     return (
-        <div className="relative" ref={menuRef}>
-            <button
-                onClick={() => setIsOpen(!isOpen)}
-                className={`text-gray-500 hover:text-gray-700 p-2 rounded-lg transition-colors ${isOpen ? 'bg-gray-100 text-gray-900' : ''}`}
-                title="Settings"
-            >
-                <Settings className="w-5 h-5" />
-            </button>
-
-            {isOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 overflow-y-auto max-h-[80vh]">
-                    <div className="px-3 py-2 border-b border-gray-100 mb-1">
-                        <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Settings</h4>
-                    </div>
-
-                    {/* ── LOCAL AI ──────────────────────────────────────── */}
-                    <div className="px-4 py-2 bg-gradient-to-r from-purple-50 to-indigo-50 border-t border-purple-100">
-                        <div className="flex items-center gap-2">
-                            <Brain className="w-3.5 h-3.5 text-purple-500" />
-                            <span className="text-[10px] font-bold text-purple-500 uppercase tracking-widest">Local AI (On-Device)</span>
-                            <span className={`ml-auto text-[10px] font-semibold px-2 py-0.5 rounded-full ${localAIReady ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'
-                                }`}>
-                                {localAIReady ? '● Ready' : '○ Not loaded'}
-                            </span>
-                        </div>
-                    </div>
-
-                    {/* Custom Instructions */}
-                    <div className="px-4 py-3 border-t border-purple-50">
-                        <div className="flex items-center gap-2 mb-2">
-                            <BookOpen className="w-4 h-4 text-purple-400" />
-                            <span className="text-xs font-medium text-gray-600">Custom Instructions</span>
-                            {instructionsSaved && (
-                                <span className="ml-auto text-[10px] text-green-600 font-medium">✓ Saved</span>
-                            )}
-                        </div>
-                        <textarea
-                            value={customInstructions}
-                            onChange={e => { setCustomInstructions(e.target.value); setInstructionsSaved(false); }}
-                            rows={3}
-                            className="w-full text-xs p-2 border border-gray-200 rounded bg-white focus:ring-2 focus:ring-purple-200 focus:border-purple-400 outline-none resize-none"
-                            placeholder={`e.g. "Group Jira tickets as Work.\nPut YouTube under Learning."`}
-                        />
-                        <button
-                            onClick={async () => {
-                                await continuousLearning.saveCustomInstructions(customInstructions);
-                                setInstructionsSaved(true);
-                                analytics.track('save_custom_instructions');
-                                setTimeout(() => setInstructionsSaved(false), 2000);
-                            }}
-                            className="mt-1.5 w-full px-3 py-1.5 text-xs font-medium bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors"
-                        >
-                            Save Instructions
-                        </button>
-                    </div>
-
-                    {/* Learning Stats */}
-                    {learningStats && (learningStats.correctionsCount > 0 || learningStats.feedbackCount > 0) && (
-                        <div className="px-4 py-3 border-t border-purple-50">
-                            <div className="flex items-center gap-2 mb-2">
-                                <Cpu className="w-4 h-4 text-purple-400" />
-                                <span className="text-xs font-medium text-gray-600">Learning Progress</span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                                <div className="bg-purple-50 rounded-lg p-2 text-center">
-                                    <div className="text-base font-bold text-purple-700">{learningStats.correctionsCount}</div>
-                                    <div className="text-[10px] text-purple-500">Corrections</div>
-                                </div>
-                                <div className="bg-indigo-50 rounded-lg p-2 text-center">
-                                    <div className="text-base font-bold text-indigo-700">{learningStats.feedbackCount}</div>
-                                    <div className="text-[10px] text-indigo-500">Feedback</div>
-                                </div>
-                            </div>
-                            <button
-                                onClick={async () => {
-                                    if (!window.confirm('Reset all learning data? Custom instructions will also be cleared.')) return;
-                                    setClearingLearning(true);
-                                    await continuousLearning.clearAll();
-                                    setCustomInstructions('');
-                                    setLearningStats({ correctionsCount: 0, feedbackCount: 0 });
-                                    analytics.track('reset_learning_data');
-                                    setClearingLearning(false);
-                                }}
-                                disabled={clearingLearning}
-                                className="mt-2 w-full text-[11px] text-red-500 hover:text-red-700 hover:bg-red-50 rounded py-1 transition-colors disabled:opacity-40"
-                            >
-                                {clearingLearning ? 'Clearing…' : 'Reset Learning Data'}
-                            </button>
-                        </div>
-                    )}
-
-                    <div className="border-t border-gray-100 my-1" />
-
-                    {/* Clear All Data */}
-                    <button
-                        onClick={handleClearClick}
-                        className="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors"
-                    >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Clear All Data</span>
-                    </button>
-
-
-
-                    <div className="px-3 py-1.5 text-[10px] text-center text-gray-400 border-t border-gray-100">
-                        TabMind · Local AI Edition
-                    </div>
+        <div className="w-full bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 shadow-2xl overflow-hidden font-sans">
+            {/* Header */}
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+                <div className="flex items-center gap-2">
+                    <Settings className="w-4 h-4 text-slate-400" />
+                    <h4 className="text-xs font-bold text-slate-200 tracking-wider uppercase">SETTINGS</h4>
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 font-semibold">v1.1</span>
                 </div>
-            )}
+                {onClose && (
+                    <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-800 transition-colors">
+                        <X className="w-4 h-4" />
+                    </button>
+                )}
+            </div>
+
+            <div className="p-4 space-y-4 max-h-[80vh] overflow-y-auto">
+                {/* ── AI ENGINE / PROVIDER SELECTOR ────────────────────────── */}
+                <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 space-y-2">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                            <Brain className="w-4 h-4 text-indigo-400" />
+                            <span className="text-xs font-bold text-slate-100">AI Engine Mode</span>
+                        </div>
+                        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${localAIReady ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'bg-slate-700 text-slate-400'}`}>
+                            {localAIReady ? '🟢 WebGPU Ready' : '⚪ Standby'}
+                        </span>
+                    </div>
+                    <select
+                        value={aiProvider}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            setAiProvider(val);
+                            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                                chrome.storage.local.set({ ai_provider: val });
+                            }
+                        }}
+                        className="w-full text-xs p-2 border border-slate-700 rounded-xl bg-slate-900 text-slate-100 font-medium outline-none focus:border-indigo-500"
+                    >
+                        <option value="auto">Auto (WebGPU with API Fallback)</option>
+                        <option value="local">On-Device WebGPU Only (Gemma 2B)</option>
+                        <option value="openai">OpenAI (GPT-4o-mini)</option>
+                        <option value="claude">Anthropic (Claude 3.5 Haiku)</option>
+                        <option value="gemini">Google Gemini (Gemini 2.0 Flash)</option>
+                    </select>
+                </div>
+
+                {/* ── CLOUD API KEYS DRAWER ────────────────────────────────── */}
+                <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                            <Key className="w-3.5 h-3.5 text-indigo-400" />
+                            <span>Private API Keys</span>
+                        </div>
+                        {keysSaved && <span className="text-[10px] text-cyan-400 font-mono font-bold">Saved!</span>}
+                    </div>
+
+                    <div className="space-y-2">
+                        <div>
+                            <label className="text-[10px] font-mono text-slate-400 block mb-0.5">OpenAI Key</label>
+                            <input
+                                type="password"
+                                value={openaiKey}
+                                onChange={(e) => setOpenaiKey(e.target.value)}
+                                placeholder="sk-..."
+                                className="w-full text-xs p-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-mono text-slate-400 block mb-0.5">Anthropic Claude Key</label>
+                            <input
+                                type="password"
+                                value={anthropicKey}
+                                onChange={(e) => setAnthropicKey(e.target.value)}
+                                placeholder="sk-ant-..."
+                                className="w-full text-xs p-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-mono text-slate-400 block mb-0.5">Google Gemini Key</label>
+                            <input
+                                type="password"
+                                value={geminiKey}
+                                onChange={(e) => setGeminiKey(e.target.value)}
+                                placeholder="AIzaSy..."
+                                className="w-full text-xs p-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 font-mono"
+                            />
+                        </div>
+                    </div>
+
+                    <button
+                        onClick={handleSaveApiKeys}
+                        className="mt-1 w-full py-2 text-xs font-semibold bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white rounded-xl shadow-md active:scale-95 transition-all"
+                    >
+                        Save API Keys & Preferences
+                    </button>
+                </div>
+
+                {/* ── AUTO-CLOSE TABS TOGGLE ─────────────────────────────── */}
+                <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-slate-400" />
+                        <span className="text-xs text-slate-200 font-medium">Auto-Close Original Tabs</span>
+                    </div>
+                    <button
+                        onClick={() => {
+                            const nextVal = !autoCloseTabs;
+                            setAutoCloseTabs(nextVal);
+                            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                                chrome.storage.local.set({ auto_close_grouped_tabs: nextVal });
+                            }
+                        }}
+                        className="text-indigo-400 hover:text-indigo-300"
+                    >
+                        {autoCloseTabs ? (
+                            <ToggleRight className="w-6 h-6 text-indigo-400" />
+                        ) : (
+                            <ToggleLeft className="w-6 h-6 text-slate-600" />
+                        )}
+                    </button>
+                </div>
+
+                {/* Custom Instructions */}
+                <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 space-y-2">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                            <BookOpen className="w-4 h-4 text-cyan-400" />
+                            <span className="text-xs font-bold text-slate-100">Custom System Instructions</span>
+                        </div>
+                        {instructionsSaved && (
+                            <span className="text-[10px] text-cyan-400 font-mono">✓ Saved</span>
+                        )}
+                    </div>
+                    <textarea
+                        value={customInstructions}
+                        onChange={e => { setCustomInstructions(e.target.value); setInstructionsSaved(false); }}
+                        rows={2}
+                        className="w-full text-xs p-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-cyan-500 resize-none font-mono"
+                        placeholder={`e.g. "Group Jira tickets as Work. Put YouTube under Learning."`}
+                    />
+                    <button
+                        onClick={async () => {
+                            await continuousLearning.saveCustomInstructions(customInstructions);
+                            setInstructionsSaved(true);
+                            analytics.track('save_custom_instructions');
+                            setTimeout(() => setInstructionsSaved(false), 2000);
+                        }}
+                        className="w-full py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-cyan-500/30 rounded-xl transition-all"
+                    >
+                        Save Instructions
+                    </button>
+                </div>
+
+                {/* Clear All Data */}
+                <button
+                    onClick={handleClearClick}
+                    className="w-full p-2.5 text-xs text-red-400 hover:text-red-300 hover:bg-red-950/30 border border-red-900/50 rounded-xl flex items-center justify-center gap-1.5 transition-colors font-medium"
+                >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All Extension Data</span>
+                </button>
+            </div>
+
+            <div className="px-3 py-2 text-[10px] text-center text-slate-500 border-t border-slate-800 font-mono">
+                Wren AI · Intent Tab Engine
+            </div>
         </div>
     );
 }

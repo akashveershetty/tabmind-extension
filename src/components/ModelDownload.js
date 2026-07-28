@@ -19,8 +19,15 @@ function ModelDownload({ onReady, onCancel }) {
 
     useEffect(() => {
         // Auto-check WebGPU on mount
-        if (!localLLMService.constructor.isWebGPUSupported()) {
+        if (!localLLMService.isWebGPUSupported()) {
             setPhase('unsupported');
+        } else {
+            // Check if model is already downloaded in CacheStorage
+            localLLMService.isModelCached().then(cached => {
+                if (cached) {
+                    handleDownload();
+                }
+            });
         }
     }, []);
 
@@ -60,7 +67,7 @@ function ModelDownload({ onReady, onCancel }) {
                         Please use <strong>Chrome 113+</strong> or <strong>Edge 113+</strong> on a modern computer.
                     </p>
                     <p style={styles.tip}>
-                        💡 In the meantime, TabMind will use the <strong>Gemini Cloud</strong> fallback to categorize your tabs.
+                        💡 In the meantime, Wren AI will use the <strong>Gemini Cloud</strong> fallback to categorize your tabs.
                     </p>
                     <button style={{ ...styles.btn, ...styles.btnSecondary }} onClick={onCancel}>
                         Use Cloud Mode Instead
@@ -78,7 +85,7 @@ function ModelDownload({ onReady, onCancel }) {
                     <div style={styles.iconLarge}>🧠</div>
                     <h2 style={styles.title}>Enable Local AI</h2>
                     <p style={styles.desc}>
-                        TabMind will download <strong>Gemma 2B</strong> — a small AI model — directly to your device.
+                        Wren AI will download <strong>Gemma 2B</strong> — a small AI model — directly to your device.
                         After that, all tab analysis runs <strong>100% offline, privately</strong>, with no API costs or limits.
                     </p>
 
@@ -159,13 +166,13 @@ function ModelDownload({ onReady, onCancel }) {
 // ── Inline styles (no build-time CSS dependency) ──────────────────────────────
 const styles = {
     container: {
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        minHeight: '100%', padding: '24px', background: 'linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 100%)'
+        display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
+        minHeight: '100%', padding: '16px 16px', paddingTop: '16px', background: 'linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 100%)', borderRadius: '20px'
     },
     card: {
         background: 'rgba(255,255,255,0.05)', backdropFilter: 'blur(20px)',
         border: '1px solid rgba(255,255,255,0.12)', borderRadius: '20px',
-        padding: '32px', maxWidth: '380px', width: '100%', textAlign: 'center',
+        padding: '24px 20px', maxWidth: '380px', width: '100%', textAlign: 'center',
         boxShadow: '0 8px 40px rgba(0,0,0,0.4)'
     },
     iconLarge: { fontSize: '48px', marginBottom: '16px' },

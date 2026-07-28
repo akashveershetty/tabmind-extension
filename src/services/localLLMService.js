@@ -6,7 +6,7 @@ import * as webllm from '@mlc-ai/web-llm';
  * No data ever leaves the user's device.
  */
 
-const MODEL_ID = 'gemma-2-2b-it-q4f32_1-MLC';
+const MODEL_ID = 'gemma-2-2b-it-q4f16_1-MLC';
 
 /**
  * WebLLM's WASM layer throws `BindingError: Cannot pass non-string to std::string`
@@ -114,10 +114,21 @@ class LocalLLMService {
     }
 
     /**
+     * Check if Chrome's built-in window.ai / Prompt API is available.
+     */
+    static isWindowAIAvailable() {
+        return typeof window !== 'undefined' && (!!window.ai?.languageModel || !!window.ai?.assistant);
+    }
+
+    /**
      * Check if the browser supports WebGPU (required for Gemma 2B).
      */
     static isWebGPUSupported() {
         return typeof navigator !== 'undefined' && !!navigator.gpu;
+    }
+
+    isWebGPUSupported() {
+        return LocalLLMService.isWebGPUSupported();
     }
 
     /**
@@ -129,29 +140,36 @@ class LocalLLMService {
             const cacheNames = await caches.keys();
             return cacheNames.some(name => name.includes('web-llm') || name.includes('mlc'));
         } catch (e) {
-            // IndexedDB check fallback
             return false;
         }
     }
 
+    async isModelCached() {
+        return LocalLLMService.isModelCached();
+    }
+
     /**
      * Initialize (and optionally download) the local Gemma 2B model.
+     * Singleton guard prevents re-downloading or re-instantiating.
      * @param {Function} onProgress - Callback({ stage, progress [0–1], text })
      */
     async initialize(onProgress) {
-        // Prevent double-initialization
-        if (this.isReady) return;
+        // Prevent double-initialization if engine is already created and ready
+        if (this.isReady && this.engine) {
+            onProgress?.({ stage: 'ready', progress: 1, text: 'Local AI is ready!' });
+            return;
+        }
         if (this._initPromise) return this._initPromise;
 
         if (!LocalLLMService.isWebGPUSupported()) {
-            throw new Error('WebGPU is not supported on this device. Please use a modern Chrome/Edge browser.');
+            throw new Error('WebGPU is not supported on this device. Please set up an API Key in Settings.');
         }
 
         this.isLoading = true;
 
         this._initPromise = (async () => {
             try {
-                console.log('[LocalLLM] Initializing Gemma 2B model...');
+                console.log('[LocalLLM] Initializing Gemma 2B model (Singleton)...');
                 onProgress?.({ stage: 'initializing', progress: 0, text: 'Preparing local AI...' });
 
                 this.engine = await webllm.CreateMLCEngine(MODEL_ID, {
@@ -166,7 +184,7 @@ class LocalLLMService {
 
                 this.isReady = true;
                 this.isLoading = false;
-                console.log('[LocalLLM] ✅ Gemma 2B model ready!');
+                console.log('[LocalLLM] ✅ Gemma 2 2B model ready (Singleton active)!');
                 onProgress?.({ stage: 'ready', progress: 1, text: 'Local AI is ready!' });
             } catch (error) {
                 this.isLoading = false;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './Header';
 import ProjectList from './ProjectList';
 import ProjectDetail from './ProjectDetail';
@@ -10,6 +10,7 @@ import { useTabCategorization } from '../hooks/useTabCategorization';
 import { useStorage } from '../hooks/useStorage';
 import ProjectService from '../services/projectService';
 import DemoDataService from '../services/demoDataService';
+import StorageService from '../services/storageService';
 import { Toaster } from './ui/sonner';
 import { toast } from 'sonner';
 import ViewToggle from './ViewToggle';
@@ -18,6 +19,7 @@ import analytics from '../services/analyticsService';
 // Local AI
 import localLLMService from '../services/localLLMService';
 import ModelDownload from './ModelDownload';
+import ProviderFactory from '../services/ai/providers/ProviderFactory';
 
 const App = () => {
   const [activeProject, setActiveProject] = useState(null);
@@ -43,7 +45,7 @@ const App = () => {
   const [openTabUrls, setOpenTabUrls] = useState(new Set());
   const [projectListKey, setProjectListKey] = useState(0);
 
-
+  const handleAnalyzeTabsRef = useRef();
 
   // Initialize and track open tabs
   useEffect(() => {
@@ -84,10 +86,15 @@ const App = () => {
     const handleTabUpdate = () => updateOpenTabs();
     const handleMessage = (message) => {
       if (message.action === 'db_blocked') {
-        toast.warning('Database upgrade blocked. Please close other TabMind windows.', {
+        toast.warning('Database upgrade blocked. Please close other Wren AI windows.', {
           duration: 10000,
           id: 'db-blocked'
         });
+      } else if (message.action === 'TAB_INTENT_ASSIGNED') {
+        toast.info(`Goal "${message.intent}" saved! Auto-organizing workspace...`);
+        if (handleAnalyzeTabsRef.current) {
+          handleAnalyzeTabsRef.current(true);
+        }
       }
     };
 
@@ -97,6 +104,7 @@ const App = () => {
     chrome.tabs.onActivated.addListener(handleTabUpdate);
 
     return () => {
+      chrome.runtime.onMessage.removeListener(handleMessage);
       chrome.tabs.onUpdated.removeListener(handleTabUpdate);
       chrome.tabs.onRemoved.removeListener(handleTabUpdate);
       chrome.tabs.onActivated.removeListener(handleTabUpdate);
@@ -135,10 +143,34 @@ const App = () => {
     // Prevent React MouseEvents from acting as truthy bypass flags
     const bypass = typeof bypassReadyCheck === 'boolean' ? bypassReadyCheck : false;
 
-    // 1. Enforce Local AI model initialization first
-    if (!localAIReady && !bypass) {
-      setShowLocalAIModal(true);
-      return; // Stop flow. After download, onReady will trigger the rest if we track intent.
+    // Check active provider from ProviderFactory
+    let activeProvider = null;
+    try {
+      activeProvider = await ProviderFactory.getActiveProvider();
+    } catch (e) { }
+
+    const isCloudProvider = activeProvider && (
+      activeProvider.constructor.name === 'OpenAIProvider' ||
+      activeProvider.constructor.name === 'AnthropicProvider' ||
+      activeProvider.constructor.name === 'GeminiProvider'
+    );
+
+    // Only prompt for Local AI WebGPU model download if WebLLM is active AND local AI is not ready AND not bypassed
+    if (!isCloudProvider && !localAIReady && !bypass) {
+      const isCached = await localLLMService.isModelCached();
+      if (isCached) {
+        console.log('[App] Model already cached in browser Storage — auto-initializing engine...');
+        try {
+          await localLLMService.initialize();
+          setLocalAIReady(true);
+        } catch (e) {
+          setShowLocalAIModal(true);
+          return;
+        }
+      } else {
+        setShowLocalAIModal(true);
+        return;
+      }
     }
 
     console.log('[App] Starting V2 analysis...');
@@ -164,10 +196,16 @@ const App = () => {
         p.tabs.forEach(t => existingUrls.add(t.url));
       });
 
-      const newTabs = tabsToProcess.filter(t => !existingUrls.has(t.url));
+      let newTabs = tabsToProcess.filter(t => !existingUrls.has(t.url));
+
+      // If all open tabs are already in projects, force re-analysis on active open tabs
+      if (newTabs.length === 0 && tabsToProcess.length > 0) {
+        console.log('[App] All open tabs belong to existing projects. Re-analyzing active workspace tabs...');
+        newTabs = tabsToProcess;
+      }
 
       if (newTabs.length === 0) {
-        toast.info('No new tabs to organize.');
+        toast.info('No open tabs to organize.');
         setIsLoading(false);
         return;
       }
@@ -190,6 +228,7 @@ const App = () => {
       setIsLoading(false);
     }
   };
+  handleAnalyzeTabsRef.current = handleAnalyzeTabs;
 
 
 
@@ -207,7 +246,7 @@ const App = () => {
 
   const handleClearData = async () => {
     try {
-      const storage = new (await import('../services/storageService')).default();
+      const storage = new StorageService();
       await storage.clearAllData();
       refreshProjects();
       analytics.track('clear_data');
@@ -292,7 +331,7 @@ const App = () => {
 
   const handleFeedback = async (projectId, isHelpful, comment = '') => {
     try {
-      const storage = new (await import('../services/storageService')).default();
+      const storage = new StorageService();
       await storage.saveFeedback({
         projectId,
         isHelpful,
@@ -315,13 +354,16 @@ const App = () => {
         {/* Local AI Download Modal (full-screen overlay) */}
         {showLocalAIModal && (
           <div
-            style={{ position: 'fixed', inset: 0, zIndex: 999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            style={{ position: 'fixed', inset: 0, zIndex: 999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '24px', overflowY: 'auto' }}
             onClick={(e) => e.target === e.currentTarget && setShowLocalAIModal(false)}
           >
-            <div style={{ width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto' }}>
+            <div style={{ width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto', marginBottom: '24px' }}>
               <ModelDownload
                 onReady={handleLocalAIReady}
-                onCancel={() => setShowLocalAIModal(false)}
+                onCancel={() => {
+                  setShowLocalAIModal(false);
+                  handleAnalyzeTabs(true);
+                }}
               />
             </div>
           </div>
@@ -331,6 +373,7 @@ const App = () => {
         {!activeProject && (
           <Header
             onAnalyzeTabs={handleAnalyzeTabs}
+            onSettings={() => setShowSettingsModal(prev => !prev)}
           />
         )}
 
@@ -347,6 +390,8 @@ const App = () => {
                   setCurrentView(view);
                   analytics.track('view_toggle', { view });
                 }}
+                groupCount={projectListKey || 0}
+                tabCount={tabs?.length || 0}
               />
             )}
 

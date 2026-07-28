@@ -1,14 +1,18 @@
-# TabMind: Hybrid AI Tab Organizer
-> **A local-first, privacy-centric tab manager.**
-> *Analyze by intent, run locally, sync nowhere.*
+# Wren AI: AI Context Recovery Engine
+> **The AI-native context recovery layer for your browser.**
+> *Organize tabs by intent (why you opened them), not topic (what they are about).*
 
-![TabMind Demo](assets/screenshot_mockup.png)
+![Wren AI Demo](assets/screenshot_mockup.png)
 
-## 🧠 The "Why" (Product Vision)
-**Problem:** Modern browsers suffer from "Context Clutter." Users keep 50+ tabs open not because they are hoarding, but because standard bookmarks lack *state*.
-**Solution:** TabMind is an **AI Agent** that sits in your side panel. It doesn't just "group" tabs; it understands your *intent* (e.g., "Learning React" vs. "Shopping for Shoes") and organizes your workspace instantly.
+## 🧠 Product Vision
+**Problem:** Traditional tab managers sort by static topics like "Work", leaving users with generic folders that make context recovery painful after weekend breaks or context switching.
+**Solution:** **Wren AI** is an intelligent context recovery engine for Chrome. It infers the active task intent behind your open tabs and dynamically clusters them into active execution workflows.
 
-**Strategic Differentiator:** Unlike other AI extensions that send your entire history to a cloud server, TabMind uses a **Hybrid Waterfall Architecture** to ensure privacy and zero-latency performance.
+**Core Differentiators (v1.1):**
+- **Intent-Based Task Grouping**: Clusters tabs by execution goal (e.g., "Debugging Vite Build Error").
+- **On-Device & BYO API Keys**: Powered by 100% on-device local WebGPU (Gemma 2B) or private API keys (OpenAI, Claude, Gemini).
+- **Session Restoration**: One-click session restoration without creating duplicate tabs.
+- **In-Context New Tab Prompt**: Discreet bottom-right goal capture toast on new tabs.
 
 ---
 

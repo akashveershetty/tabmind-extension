@@ -6,6 +6,7 @@ import ruleEngine from './ruleEngine';
 import embeddingEngine from './embeddingEngine';
 import clusteringEngine from './clusteringEngine';
 import memoryService from './memoryService';
+import ProviderFactory from './ai/providers/ProviderFactory';
 import { trackEvent } from '../utils/analytics';
 
 class AIService {
@@ -129,40 +130,57 @@ class AIService {
         // Step 3: Clustering Layer
         const clusters = this.clusteringEngine.clusterTabs(allPreCategorized);
 
-        // Circuit breaker: skip to rule-based or return as is if Local LLM keeps crashing
-        if (!await this._isAiHealthy() || !this.localLLM.isReady) {
-            console.log('[AI] ⚠️ LLM not ready or circuit breaker tripped. Returning pre-clustered tabs.');
-            trackEvent('ai_fallback_used');
-            const map = new Map(allPreCategorized.map(t => [t.id, t]));
-            return tabs.map(t => map.get(t.id) || t);
-        }
-
-        // Step 4: LLM Refinement Layer
-        console.log(`[AI] ✅ Using Local LLM to refine ${clusters.length} clusters...`);
+        // Step 4: Polymorphic LLM Refinement Layer
+        console.log(`[AI] ✅ Refining ${clusters.length} clusters using active LLM provider...`);
         const refinedTabs = [];
         const context = {
             frequentCategories: this.memoryService.getTopCategories(),
             frequentDomains: this.memoryService.getTopDomains()
         };
 
+        let provider = null;
+        try {
+            provider = await ProviderFactory.getActiveProvider();
+        } catch (e) {
+            console.warn('[AI] Failed to get active provider:', e.message);
+        }
+
+        const runErrors = new Set();
         for (const cluster of clusters) {
-            const refinement = await this.localLLM.refineCluster(cluster, context);
+            let refinement = null;
+            if (provider) {
+                try {
+                    refinement = await provider.clusterByIntent(cluster, context);
+                } catch (err) {
+                    console.error('[AI] Cluster refinement error:', err.message);
+                    runErrors.add(err.message);
+                }
+            }
 
             for (const tab of cluster.tabs) {
                 if (refinement) {
                     refinedTabs.push({
                         ...tab,
-                        category: refinement.groupName, // mapped to category for UI
-                        categoryName: refinement.groupName,
-                        emoji: refinement.emoji,
+                        category: refinement.groupName || tab.category,
+                        categoryName: refinement.groupName || tab.categoryName,
+                        emoji: refinement.emoji || tab.emoji,
                         intent: refinement.intent,
                         summary: refinement.summary,
-                        nextSteps: refinement.nextSteps
+                        nextSteps: refinement.nextSteps,
+                        aiProvider: refinement.provider || provider?.name || 'AI'
                     });
                 } else {
-                    refinedTabs.push(tab);
+                    refinedTabs.push({
+                        ...tab,
+                        aiProvider: 'Rule Engine'
+                    });
                 }
             }
+        }
+
+        if (runErrors.size > 0 && typeof window !== 'undefined' && window.toast) {
+            const errMsgs = Array.from(runErrors).join(' | ');
+            window.toast.error(`[${provider?.name || 'AI Engine'}] ${errMsgs}`);
         }
 
         const map = new Map(refinedTabs.map(t => [t.id, t]));

@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import analytics from '../services/analyticsService';
 import { trackEvent } from '../utils/analytics';
+import aiService from '../services/aiService';
 
 export function useTabCategorization(apiKey) {
     const [categorizedTabs, setCategorizedTabs] = useState([]);
@@ -9,7 +10,6 @@ export function useTabCategorization(apiKey) {
     const [progress, setProgress] = useState({ stage: 0, current: 0, total: 0 });
     const [insights, setInsights] = useState(null); // Overall project insights
 
-    const aiServiceRef = useRef(null);
     const insightsRef = useRef(null); // Track insights via ref to avoid stale closures
 
     const categorizeTabs = useCallback(async (tabs) => {
@@ -24,16 +24,8 @@ export function useTabCategorization(apiKey) {
         // Skip Draft Mode/Rule-based pre-categorization as per user request
         setCategorizedTabs(tabs);
 
-        // Step 2: Initialize AI service (lazy-loaded for code-splitting)
-        if (!aiServiceRef.current) {
-            const { default: aiService } = await import('../services/aiService');
-            aiServiceRef.current = aiService; // singleton — never call new AIService()
-        }
-
-
-
         try {
-            const finalResults = await aiServiceRef.current.categorizeMultipleTabs(tabs);
+            const finalResults = await aiService.categorizeMultipleTabs(tabs);
 
             // Track successful categorization
             analytics.track('categorization_complete', {

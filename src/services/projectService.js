@@ -1,5 +1,6 @@
 import StorageService from './storageService';
 import aiService from './aiService'; // singleton — do NOT call new
+import ProviderFactory from './ai/providers/ProviderFactory';
 
 class ProjectService {
     constructor() {
@@ -97,24 +98,31 @@ class ProjectService {
 
         // Track tabs to remove from old "Uncategorized" projects to prevent duplication
         const tabsToRemoveFromOldProjects = new Map(); // projectId -> Set<tabUrl>
+        const updatedExistingProjects = new Set(); // Set of existing projects modified with fresh AI fields
 
-        // Group by category, but FILTER out tabs that are already in a VALID project
+        // Group by category, and update existing valid projects if fresh AI data exists
         const groups = {};
         for (const tab of categorizedTabs) {
             const currentProjectId = existingTabMap.get(tab.url);
             const currentProject = currentProjectId ? existingProjects.find(p => p.id === currentProjectId) : null;
             const isUncategorizedProject = currentProject && (currentProject.title === 'Uncategorized' || currentProject.title === 'General');
 
-            if (currentProjectId) {
+            if (currentProjectId && currentProject) {
                 if (isUncategorizedProject) {
                     // It's in an old "Uncategorized" project, so we want to MOVE it to the new group.
-                    // Mark it for removal from the old project.
                     if (!tabsToRemoveFromOldProjects.has(currentProjectId)) {
                         tabsToRemoveFromOldProjects.set(currentProjectId, new Set());
                     }
                     tabsToRemoveFromOldProjects.get(currentProjectId).add(tab.url);
                 } else {
-                    // It's in a valid project (e.g. "Work"), so skip it (don't re-import)
+                    // It's in a valid project (e.g. "Debugging"). Update the existing project's summary, nextSteps, and aiProvider!
+                    if (tab.summary || tab.intent) {
+                        currentProject.summary = tab.summary || currentProject.summary;
+                        currentProject.nextSteps = (tab.nextSteps || tab.next_steps)?.length > 0 ? (tab.nextSteps || tab.next_steps) : currentProject.nextSteps;
+                        currentProject.aiProvider = tab.aiProvider || currentProject.aiProvider;
+                        currentProject.lastActive = Date.now();
+                        updatedExistingProjects.add(currentProject);
+                    }
                     continue;
                 }
             }
@@ -124,9 +132,15 @@ class ProjectService {
             groups[cat].push(tab);
         }
 
-        const projects = [];
+        // Save updated existing projects that received fresh AI summaries
+        for (const proj of updatedExistingProjects) {
+            console.log(`[ProjectService] Updated existing project "${proj.title}" with fresh AI analysis from provider: ${proj.aiProvider}`);
+            await this.storage.saveProject(proj);
+        }
+
+        const projects = Array.from(updatedExistingProjects);
         const groupEntries = Object.entries(groups);
-        console.log(`[ProjectService] Found ${groupEntries.length} categories to import.`);
+        console.log(`[ProjectService] Found ${groupEntries.length} new categories to import.`);
 
         // Process sequentially to avoid DB contention and improve debuggability
         for (const [title, tabs] of groupEntries) {
@@ -144,6 +158,11 @@ class ProjectService {
                     .map(t => t.emoji)
                     .filter(e => e && e !== '📂' && e !== '📁' && e !== '📌' && e !== 'Uncategorized');
                 const emoji = validEmojis.length > 0 ? validEmojis[0] : '📂';
+
+                const newAiTab = tabs.find(t => t.summary || t.intent);
+                const freshSummary = newAiTab?.summary || '';
+                const freshNextSteps = (newAiTab?.nextSteps || newAiTab?.next_steps) || [];
+                const freshProvider = newAiTab?.aiProvider || 'AI';
 
                 if (existing) {
                     // Merge tabs and de-duplicate by URL
@@ -167,21 +186,18 @@ class ProjectService {
                         tabs: uniqueTabs,
                         emoji: finalEmoji,
                         lastActive: Date.now(),
-                        summary: existing.summary || tabs.find(t => t.summary)?.summary || '',
-                        nextSteps: existing.nextSteps || tabs.find(t => t.nextSteps || t.next_steps)?.nextSteps || []
+                        summary: freshSummary || existing.summary || '',
+                        nextSteps: freshNextSteps.length > 0 ? freshNextSteps : (existing.nextSteps || []),
+                        aiProvider: freshProvider || existing.aiProvider || 'AI'
                     };
                     await this.storage.saveProject(project);
                 } else {
                     // Create new project
                     project = await this.createProject(title, tabs);
                     project.emoji = emoji;
-
-                    // V2 Support: Extract summary/nextSteps
-                    const aiTab = tabs.find(t => t.summary);
-                    if (aiTab) {
-                        project.summary = aiTab.summary;
-                        project.nextSteps = aiTab.nextSteps || aiTab.next_steps || [];
-                    }
+                    project.summary = freshSummary;
+                    project.nextSteps = freshNextSteps;
+                    project.aiProvider = freshProvider;
 
                     await this.storage.saveProject(project);
                 }
@@ -419,25 +435,32 @@ class ProjectService {
 
         console.log(`[ProjectService] Re-analyzing project: "${project.title}" for summary...`);
 
-        // Trigger specific Local LLM Summary generation instead of full re-categorization
         let newSummary = project.summary;
         let newNextSteps = project.nextSteps || project.next_steps || [];
 
-        if (this.aiService.localLLM && this.aiService.localLLM.isReady) {
-            try {
-                const refinement = await this.aiService.localLLM.generateGroupSummary(project.title, project.tabs);
+        let newProvider = project.aiProvider || 'AI';
+        try {
+            const provider = await ProviderFactory.getActiveProvider();
+            if (provider) {
+                const refinement = await provider.clusterByIntent(
+                    { groupName: project.title, tabs: project.tabs },
+                    {}
+                );
                 if (refinement) {
-                    newSummary = refinement.summary;
-                    newNextSteps = refinement.nextSteps;
+                    newSummary = refinement.summary || newSummary;
+                    newNextSteps = refinement.nextSteps || newNextSteps;
+                    newProvider = provider.name || newProvider;
+                } else {
+                    if (typeof window !== 'undefined' && window.toast) {
+                        window.toast.warning(`[${provider.name}] Could not generate new summary. Retained previous summary.`);
+                    }
                 }
-            } catch (e) {
-                console.error('[ProjectService] Failed to generate new group summary:', e);
             }
-        } else {
-            // Fallback to legacy full analysis if local LLM isn't hooked up for summaries somehow
-            const analyzed = await this.aiService.analyzeProject(project, 'reanalyze');
-            newSummary = analyzed.summary || newSummary;
-            newNextSteps = analyzed.nextSteps || newNextSteps;
+        } catch (e) {
+            console.error('[ProjectService] Failed to re-analyze project summary:', e);
+            if (typeof window !== 'undefined' && window.toast) {
+                window.toast.error(`Re-analysis failed: ${e.message}`);
+            }
         }
 
         // Merge results
@@ -445,6 +468,7 @@ class ProjectService {
             ...project,
             summary: newSummary,
             nextSteps: newNextSteps,
+            aiProvider: newProvider,
             lastActive: Date.now()
         };
 

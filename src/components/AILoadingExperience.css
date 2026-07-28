@@ -1,33 +1,34 @@
-/* src/components/AILoadingExperience.css */
+/* src/components/AILoadingExperience.css - Dark Slate & Glassmorphic Redesign */
 
 .ai-loading-experience {
     max-width: 500px;
     margin: 0 auto;
-    padding: 32px;
-    background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+    padding: 24px;
+    background: #0f172a;
     border-radius: 16px;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
-        0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    border: 1px solid rgba(51, 65, 85, 0.7);
+    color: #f8fafc;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
 
 /* Header */
 .loading-header {
     display: flex;
     align-items: flex-start;
-    gap: 16px;
-    margin-bottom: 24px;
+    gap: 14px;
+    margin-bottom: 20px;
 }
 
 .stage-icon {
     flex-shrink: 0;
-    width: 48px;
-    height: 48px;
+    width: 42px;
+    height: 42px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: white;
+    background: #1e293b;
+    border: 1px solid rgba(51, 65, 85, 0.8);
     border-radius: 12px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .stage-info {
@@ -35,23 +36,23 @@
 }
 
 .stage-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 600;
-    color: #1e293b;
-    margin: 0 0 4px 0;
+    color: #f8fafc;
+    margin: 0 0 2px 0;
 }
 
 .stage-message {
-    font-size: 14px;
-    color: #64748b;
+    font-size: 13px;
+    color: #94a3b8;
     margin: 0;
     font-weight: 400;
 }
 
 /* Progress Section */
 .progress-section {
-    margin-bottom: 24px;
-    min-height: 120px;
+    margin-bottom: 20px;
+    min-height: 110px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -62,7 +63,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
 }
 
 .discovery-animation {
@@ -70,14 +71,11 @@
 }
 
 @keyframes float {
-
-    0%,
-    100% {
+    0%, 100% {
         transform: translateY(0px);
     }
-
     50% {
-        transform: translateY(-10px);
+        transform: translateY(-8px);
     }
 }
 
@@ -88,17 +86,17 @@
 }
 
 .stat-number {
-    font-size: 48px;
+    font-size: 42px;
     font-weight: 700;
-    background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+    background: linear-gradient(135deg, #06b6d4 0%, #6366f1 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
 }
 
 .stat-label {
-    font-size: 16px;
-    color: #64748b;
+    font-size: 14px;
+    color: #94a3b8;
     font-weight: 500;
 }
 
@@ -107,7 +105,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 20px;
+    gap: 16px;
     width: 100%;
 }
 
@@ -115,91 +113,79 @@
     display: flex;
     align-items: baseline;
     gap: 4px;
-    font-family: 'SF Mono', 'Monaco', monospace;
+    font-family: 'Geist Mono', 'SF Mono', monospace;
 }
 
 .counter-current {
-    font-size: 32px;
+    font-size: 28px;
     font-weight: 700;
-    color: #3b82f6;
+    color: #06b6d4;
 }
 
 .counter-separator {
-    font-size: 24px;
-    color: #cbd5e1;
-    margin: 0 4px;
+    font-size: 20px;
+    color: #475569;
+    margin: 0 2px;
 }
 
 .counter-total {
-    font-size: 24px;
+    font-size: 20px;
     font-weight: 500;
-    color: #94a3b8;
+    color: #64748b;
 }
 
 .counter-label {
-    font-size: 14px;
-    color: #64748b;
-    margin-left: 8px;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px;
+    color: #94a3b8;
+    margin-left: 6px;
 }
 
 /* Recent insight feed */
 .recent-insight {
     width: 100%;
-    padding: 12px 16px;
-    background: white;
-    border-radius: 8px;
-    border-left: 3px solid #3b82f6;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+    padding: 10px 14px;
+    background: #1e293b;
+    border-radius: 10px;
+    border-left: 3px solid #06b6d4;
+    border-top: 1px solid rgba(51,65,85,0.5);
+    border-right: 1px solid rgba(51,65,85,0.5);
+    border-bottom: 1px solid rgba(51,65,85,0.5);
 }
 
 .insight-tab {
-    font-size: 13px;
-    color: #1e293b;
+    font-size: 12px;
+    color: #f8fafc;
     font-weight: 500;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .insight-context {
-    font-size: 12px;
-    color: #64748b;
-    font-style: italic;
-}
-
-@keyframes slide-up {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.animate-slide-up {
-    animation: slide-up 0.3s ease-out;
+    font-size: 11px;
+    color: #06b6d4;
 }
 
 /* Circular progress */
 .circular-progress {
-    width: 120px;
-    height: 120px;
+    width: 100px;
+    height: 100px;
+}
+
+.progress-bg {
+    stroke: #1e293b;
 }
 
 .progress-ring {
+    stroke: #6366f1;
     transition: stroke-dasharray 0.3s ease-out;
 }
 
 .progress-percentage {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 700;
-    fill: #1e293b;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    fill: #f8fafc;
 }
 
 /* Stage 3: Grouping */
@@ -207,13 +193,13 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 20px;
+    gap: 16px;
 }
 
 .grouping-animation {
     position: relative;
-    width: 200px;
-    height: 100px;
+    width: 180px;
+    height: 80px;
 }
 
 .dots-container {
@@ -224,126 +210,88 @@
 }
 
 .dot {
-    width: 12px;
-    height: 12px;
-    background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+    width: 10px;
+    height: 10px;
+    background: linear-gradient(135deg, #06b6d4 0%, #6366f1 100%);
     border-radius: 50%;
     animation: pulse-dot 1.5s ease-in-out infinite;
 }
 
 @keyframes pulse-dot {
-
-    0%,
-    100% {
+    0%, 100% {
         transform: scale(1);
         opacity: 1;
     }
-
     50% {
         transform: scale(1.3);
-        opacity: 0.7;
+        opacity: 0.6;
     }
-}
-
-.grouping-lines {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
 }
 
 .connect-line {
-    stroke: #cbd5e1;
+    stroke: #334155;
     stroke-width: 2;
-    stroke-dasharray: 5, 5;
-    animation: dash 1s linear infinite;
-}
-
-@keyframes dash {
-    to {
-        stroke-dashoffset: -10;
-    }
+    stroke-dasharray: 4, 4;
 }
 
 .group-discovery {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: #f0fdf4;
-    border: 1px solid #86efac;
+    gap: 6px;
+    padding: 6px 14px;
+    background: rgba(6, 182, 212, 0.12);
+    border: 1px solid rgba(6, 182, 212, 0.3);
     border-radius: 20px;
-    color: #166534;
-    font-size: 14px;
+    color: #06b6d4;
+    font-size: 13px;
     font-weight: 500;
-}
-
-@keyframes bounce-in {
-    0% {
-        transform: scale(0);
-        opacity: 0;
-    }
-
-    50% {
-        transform: scale(1.1);
-    }
-
-    100% {
-        transform: scale(1);
-        opacity: 1;
-    }
-}
-
-.animate-bounce-in {
-    animation: bounce-in 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
 }
 
 /* Overall Progress Bar */
 .overall-progress {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 20px;
+    gap: 10px;
+    margin-bottom: 16px;
 }
 
 .progress-bar {
     flex: 1;
-    height: 8px;
-    background: #e2e8f0;
-    border-radius: 4px;
+    height: 6px;
+    background: #1e293b;
+    border-radius: 3px;
     overflow: hidden;
 }
 
 .progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%);
-    border-radius: 4px;
+    background: linear-gradient(90deg, #06b6d4 0%, #6366f1 100%);
+    border-radius: 3px;
     transition: width 0.3s ease-out;
 }
 
 .progress-label {
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 600;
-    color: #64748b;
-    min-width: 40px;
+    color: #94a3b8;
+    min-width: 36px;
     text-align: right;
-    font-variant-numeric: tabular-nums;
+    font-family: 'Geist Mono', monospace;
 }
 
 /* Stage Indicators */
 .stage-indicators {
     display: flex;
     justify-content: center;
-    gap: 12px;
+    gap: 10px;
 }
 
 .stage-dot {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
-    background: #e2e8f0;
+    background: #1e293b;
+    border: 1px solid #334155;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -351,69 +299,16 @@
 }
 
 .stage-dot.active {
-    background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
-    transform: scale(1.1);
+    background: #6366f1;
+    border-color: #6366f1;
+    box-shadow: 0 0 12px rgba(99, 102, 241, 0.4);
 }
 
 .stage-dot.complete {
-    background: #10b981;
+    background: #06b6d4;
+    border-color: #06b6d4;
 }
 
 .stage-dot.complete svg {
-    color: white;
-}
-
-/* Responsive */
-@media (max-width: 600px) {
-    .ai-loading-experience {
-        padding: 24px 16px;
-    }
-
-    .stat-number {
-        font-size: 36px;
-    }
-
-    .circular-progress {
-        width: 100px;
-        height: 100px;
-    }
-}
-
-/* Minimum width sidebar optimization (<350px) */
-@media (max-width: 350px) {
-    .ai-loading-experience {
-        padding: 16px 12px;
-    }
-
-    .loading-header {
-        gap: 12px;
-        margin-bottom: 20px;
-    }
-
-    .stage-icon {
-        width: 40px;
-        height: 40px;
-    }
-
-    .stage-title {
-        font-size: 16px;
-    }
-
-    .stat-number {
-        font-size: 32px;
-    }
-
-    .circular-progress {
-        width: 80px;
-        height: 80px;
-    }
-
-    .progress-percentage {
-        font-size: 20px;
-    }
-
-    .stage-dot {
-        width: 28px;
-        height: 28px;
-    }
+    color: #0f172a;
 }

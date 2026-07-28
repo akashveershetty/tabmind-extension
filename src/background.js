@@ -69,8 +69,52 @@ class TabMindBackground {
           sendResponse({ success: true, tabs: categorizedTabs });
           break;
 
+        case 'ASSIGN_TAB_INTENT':
+          await this.assignTabIntent(request.intent, request.url, request.title);
+          sendResponse({ success: true });
+          break;
+
+        case 'CHECK_SHOULD_PROMPT_INTENT':
+          try {
+            const res = await chrome.storage.local.get(['tab_intents', 'dismissed_intents']) || {};
+            const intents = res.tab_intents || [];
+            const dismissed = res.dismissed_intents || [];
+            const url = request.url;
+            const hasIntent = intents.some(i => i.url === url);
+            const isDismissed = dismissed.includes(url);
+            sendResponse({ success: true, shouldPrompt: !hasIntent && !isDismissed });
+          } catch (e) {
+            sendResponse({ success: true, shouldPrompt: true });
+          }
+          break;
+
+        case 'DISMISS_TAB_INTENT':
+          try {
+            const res = await chrome.storage.local.get('dismissed_intents') || {};
+            const dismissed = res.dismissed_intents || [];
+            if (!dismissed.includes(request.url)) {
+              dismissed.push(request.url);
+              await chrome.storage.local.set({ dismissed_intents: dismissed });
+            }
+            sendResponse({ success: true });
+          } catch (e) {
+            sendResponse({ success: false });
+          }
+          break;
+
         case 'saveTabs':
           await this.saveTabs(request.tabs);
+          // Check P2 setting: auto close original tabs if enabled
+          if (chrome.storage?.local) {
+            chrome.storage.local.get('auto_close_grouped_tabs', (res) => {
+              if (res.auto_close_grouped_tabs && Array.isArray(request.tabs)) {
+                const tabIdsToClose = request.tabs.map(t => t.id).filter(Boolean);
+                if (tabIdsToClose.length > 0) {
+                  chrome.tabs.remove(tabIdsToClose).catch(err => console.warn('Auto close tabs failed:', err));
+                }
+              }
+            });
+          }
           sendResponse({ success: true });
           break;
 
@@ -338,9 +382,29 @@ class TabMindBackground {
     }
   }
 
-  async removeTabData(tabId) {
-    // Remove tab data when tab is closed
-    await this.storage.deleteTab(tabId);
+  async assignTabIntent(intent, url, title) {
+    try {
+      console.log(`[Wren AI] Assigning intent "${intent}" to tab: ${title}`);
+      const intentData = { intent, url, title, timestamp: Date.now() };
+      if (chrome.storage?.local) {
+        const res = await chrome.storage.local.get('tab_intents') || {};
+        const intents = res.tab_intents || [];
+        intents.push(intentData);
+        await chrome.storage.local.set({ tab_intents: intents });
+      }
+
+      // Notify sidepanel to automatically re-analyze and create project groups instantly
+      chrome.runtime.sendMessage({
+        action: 'TAB_INTENT_ASSIGNED',
+        intent,
+        url,
+        title
+      }).catch(() => {
+        // Ignore error if sidepanel is closed
+      });
+    } catch (e) {
+      console.error('[Wren AI] Error saving tab intent:', e);
+    }
   }
 }
 

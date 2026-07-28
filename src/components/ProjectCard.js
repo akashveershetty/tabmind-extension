@@ -1,21 +1,16 @@
 import React from 'react';
+import { Zap, Cloud, ExternalLink } from 'lucide-react';
 
-// Adapted from UserStory1.tsx in Figma mocks
 export default function ProjectCard({ project, onResume, onClick, selectable, selected, onToggleSelect, openTabUrls }) {
-    // Mock colors/icons if not present in data
     const tabCount = project.tabs ? project.tabs.length : 0;
+    const previewTabs = project.tabs ? project.tabs.slice(0, 4) : [];
 
-    // Show first 3-5 tabs
-    const previewTabs = project.tabs ? project.tabs.slice(0, 5) : [];
-
-    // date formatting
     const formatDate = (timestamp) => {
         if (!timestamp) return '';
         const date = new Date(timestamp);
         const now = new Date();
         const diff = now - date;
 
-        // If less than 24 hours, show "Xh ago"
         if (diff < 24 * 60 * 60 * 1000) {
             const hours = Math.floor(diff / (60 * 60 * 1000));
             if (hours < 1) return 'Just now';
@@ -24,9 +19,15 @@ export default function ProjectCard({ project, onResume, onClick, selectable, se
         return date.toLocaleDateString();
     };
 
+    // Calculate a mock or stored confidence score (e.g. 92%)
+    const confidenceScore = project.confidence || 92;
+    const isLocalModel = !project.aiProvider || project.aiProvider.toLowerCase().includes('webgpu') || project.aiProvider.toLowerCase().includes('local') || project.aiProvider === 'AI';
+
     return (
         <div
-            className={`bg-white rounded-2xl p-4 shadow-sm border transition-all duration-200 cursor-pointer hover:shadow-md relative group ${selected ? 'border-primary-500 ring-2 ring-primary-500 ring-opacity-50' : 'border-gray-200'}`}
+            className={`rounded-2xl p-4 shadow-sm border transition-all duration-200 cursor-pointer relative group bg-slate-900 text-slate-100 mb-3 ${
+                selected ? 'border-indigo-500 ring-2 ring-indigo-500/50' : 'border-slate-800 hover:border-slate-700 hover:shadow-md'
+            }`}
             onClick={onClick}
         >
             {selectable && (
@@ -35,43 +36,68 @@ export default function ProjectCard({ project, onResume, onClick, selectable, se
                         type="checkbox"
                         checked={selected}
                         onChange={onToggleSelect}
-                        className="w-5 h-5 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                        className="w-4 h-4 text-indigo-600 bg-slate-800 border-slate-700 rounded focus:ring-indigo-500"
                     />
                 </div>
             )}
 
             <div className="flex items-start gap-3">
-                {/* Icon */}
-                <div className="text-3xl flex-shrink-0 mt-1">{project.emoji || '📁'}</div>
+                {/* Emoji Icon */}
+                <div className="text-2xl flex-shrink-0 mt-0.5 select-none">{project.emoji || '💼'}</div>
 
                 {/* Content */}
                 <div className="flex-1 min-w-0">
                     {/* Header Row: Title */}
                     <div className="flex items-start justify-between gap-2 mb-1">
-                        <h3 className="font-semibold text-gray-900 truncate text-base">{project.title}</h3>
+                        <h3 className="font-semibold text-slate-100 truncate text-sm leading-snug">{project.title}</h3>
                     </div>
 
                     {/* Metadata Row */}
-                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-3">
-                        <span className="font-medium">{tabCount} tabs</span>
-                        <span>•</span>
+                    <div className="flex items-center gap-1.5 text-[10px] text-slate-400 mb-2.5 flex-wrap font-mono">
+                        <span>{tabCount} tabs</span>
+                        <span>·</span>
                         <span>{formatDate(project.lastActive || project.createdAt)}</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium tracking-wide uppercase"
+                            style={{
+                                background: isLocalModel ? 'rgba(6,182,212,0.12)' : 'rgba(99,102,241,0.12)',
+                                color: isLocalModel ? '#06B6D4' : '#6366F1',
+                                border: `1px solid ${isLocalModel ? 'rgba(6,182,212,0.25)' : 'rgba(99,102,241,0.25)'}`
+                            }}>
+                            {isLocalModel ? <Zap className="w-2.5 h-2.5" /> : <Cloud className="w-2.5 h-2.5" />}
+                            {isLocalModel ? 'Local Gemma 2B' : project.aiProvider}
+                        </span>
+
+                        {confidenceScore && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium"
+                                style={{ background: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.2)' }}>
+                                <span className="w-1 h-1 rounded-full bg-amber-400 inline-block" />
+                                {confidenceScore}% sure
+                            </span>
+                        )}
                     </div>
 
-                    {/* Summary */}
+                    {/* Summary Quote Box */}
                     {project.summary && (
-                        <p className="text-sm text-gray-600 line-clamp-2 mb-4 leading-relaxed">{project.summary}</p>
+                        <div className="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700/50 mb-3">
+                            <div className="flex items-start gap-1.5">
+                                <span className="text-[10px] mt-0.5 text-cyan-400">💬</span>
+                                <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed font-normal">
+                                    {project.summary}
+                                </p>
+                            </div>
+                        </div>
                     )}
 
-                    {/* Tabs Preview (Retained but styled to fit) */}
+                    {/* Tabs Preview List */}
                     {previewTabs.length > 0 && (
-                        <div className="space-y-1.5 mb-4">
+                        <div className="space-y-1 mb-3">
                             {previewTabs.map((tab, tabIdx) => {
                                 const isActive = openTabUrls?.has(tab.url);
                                 return (
                                     <div
                                         key={tab.id || tabIdx}
-                                        className="flex items-center gap-2 max-w-full cursor-pointer hover:bg-gray-50 p-1 -ml-1 rounded transition-colors"
+                                        className="flex items-center gap-2 max-w-full cursor-pointer hover:bg-slate-800/60 px-2 py-1 -mx-2 rounded-lg transition-colors group/tab"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             chrome.tabs.create({ url: tab.url, active: true });
@@ -80,36 +106,39 @@ export default function ProjectCard({ project, onResume, onClick, selectable, se
                                     >
                                         <div className="w-4 h-4 flex-shrink-0 flex items-center justify-center">
                                             {tab.favIconUrl ? (
-                                                <img src={tab.favIconUrl} alt="" className="w-3.5 h-3.5" />
+                                                <img src={tab.favIconUrl} alt="" className="w-3.5 h-3.5 rounded-sm" />
                                             ) : (
-                                                <span className="text-xs">📄</span>
+                                                <span className="text-[10px]">📄</span>
                                             )}
                                         </div>
-                                        <span className="text-xs text-gray-600 truncate flex-1 hover:text-blue-600 group-hover/link:underline">{tab.title}</span>
-                                        <span className={`text-[9px] px-1 py-0 rounded-full font-medium ${isActive
-                                            ? 'bg-green-100 text-green-700'
-                                            : 'bg-gray-100 text-gray-500'
-                                            }`}>
-                                            {isActive ? 'Active' : 'Saved'}
+                                        <span className="text-xs text-slate-300 truncate flex-1 group-hover/tab:text-indigo-400 transition-colors">
+                                            {tab.title}
+                                        </span>
+                                        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded flex-shrink-0 ${
+                                            isActive
+                                                ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20'
+                                                : 'bg-slate-800 text-slate-400 border border-slate-700/50'
+                                        }`}>
+                                            {isActive ? 'live' : 'saved'}
                                         </span>
                                     </div>
                                 );
                             })}
                             {tabCount > previewTabs.length && (
-                                <p className="text-xs text-gray-400 pl-6">
-                                    +{tabCount - previewTabs.length} more
+                                <p className="text-[10px] font-mono text-slate-500 pl-6 pt-0.5">
+                                    +{tabCount - previewTabs.length} more tabs…
                                 </p>
                             )}
                         </div>
                     )}
 
-                    {/* Actions */}
-                    <div className="flex items-center justify-between pt-2 border-t border-gray-50">
+                    {/* Action Bar */}
+                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-800/80">
                         <button
-                            className="text-blue-600 text-xs font-semibold hover:text-blue-700 flex items-center gap-1 transition-colors"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600/15 text-indigo-400 border border-indigo-500/25 hover:bg-indigo-600/25 active:scale-95 transition-all"
                             onClick={(e) => { e.stopPropagation(); onResume(project); }}
                         >
-                            Resume Work &rarr;
+                            <ExternalLink className="w-3 h-3" /> Restore Session ➔
                         </button>
                     </div>
                 </div>

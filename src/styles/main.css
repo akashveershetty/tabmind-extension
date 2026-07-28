@@ -2,6 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --font-size: 16px;
+  --background: #0F172A;
+  --surface: #1E293B;
+  --surface2: #263347;
+  --foreground: #F8FAFC;
+  --muted-foreground: #94A3B8;
+  --accent-cyan: #06B6D4;
+  --accent-indigo: #6366F1;
+  --border: rgba(51, 65, 85, 0.7);
+  --radius: 0.625rem;
+}
+
 /* Custom styles for TabMind extension */
 @layer base {
   * {

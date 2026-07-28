@@ -18,23 +18,21 @@ module.exports = {
     path: path.resolve(__dirname, 'dist-local'),
     filename: '[name].js',
     chunkFilename: 'chunks/[name].js',
+    publicPath: '',
     clean: true
   },
   optimization: {
     splitChunks: {
-      chunks: 'all',
+      chunks(chunk) {
+        // Background service worker and content scripts must be self-contained in MV3
+        return chunk.name !== 'background' && chunk.name !== 'content';
+      },
       cacheGroups: {
         vendor: {
           test: /[\\/]node_modules[\\/]/,
           name: 'vendor',
           chunks: 'all',
           priority: 10
-        },
-        aiService: {
-          test: /[\\/]src[\\/]services[\\/]gemini/,
-          name: 'ai-service',
-          chunks: 'async',
-          priority: 20
         }
       }
     }
@@ -75,17 +73,17 @@ module.exports = {
     new HtmlWebpackPlugin({
       template: './src/popup.html',
       filename: 'popup.html',
-      chunks: ['popup']
+      chunks: ['vendor', 'popup']
     }),
     new HtmlWebpackPlugin({
       template: './src/sidepanel.html',
       filename: 'sidepanel.html',
-      chunks: ['sidepanel']
+      chunks: ['vendor', 'sidepanel']
     }),
     new HtmlWebpackPlugin({
       template: './demo.html',
       filename: 'demo.html',
-      chunks: ['demo']
+      chunks: ['vendor', 'demo']
     }),
     new CopyPlugin({
       patterns: [
@@ -97,6 +95,10 @@ module.exports = {
     new webpack.DefinePlugin({
       'process.env.GEMINI_API_KEY': JSON.stringify(process.env.GEMINI_API_KEY || ''),
       'process.env.OPENAI_API_KEY': JSON.stringify(process.env.OPENAI_API_KEY || ''),
+      'process.env.ANTHROPIC_API_KEY': JSON.stringify(process.env.ANTHROPIC_API_KEY || ''),
+      'process.env.POSTHOG_API_KEY': JSON.stringify(process.env.POSTHOG_API_KEY || ''),
+      'process.env.POSTHOG_HOST': JSON.stringify(process.env.POSTHOG_HOST || 'https://us.i.posthog.com'),
+      'process.env': JSON.stringify({})
     }),
   ],
   resolve: {

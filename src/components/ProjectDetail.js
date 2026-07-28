@@ -168,7 +168,7 @@ export default function ProjectDetail({ project, onBack, onResume, onUpdateProje
                     <p className="text-xs text-gray-500 ml-2">{project.tabs.length} tabs</p>
                 </div>
                 <Button size="sm" onClick={() => onResume(project)} className="bg-blue-600 hover:bg-blue-700">
-                    <RotateCcw className="w-4 h-4 mr-1" /> Resume
+                    <RotateCcw className="w-4 h-4 mr-1" /> Restore Session
                 </Button>
             </div>
 
@@ -180,7 +180,14 @@ export default function ProjectDetail({ project, onBack, onResume, onUpdateProje
                             <FileText className="w-5 h-5 text-blue-600" />
                         </div>
                         <div className="flex-1">
-                            <h4 className="font-semibold text-gray-900 mb-2">Summary of Your Work</h4>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                                <h4 className="font-semibold text-gray-900">Summary of Your Work</h4>
+                                {project.aiProvider && (
+                                    <span className="text-[10px] font-semibold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded-full border border-purple-200">
+                                        ⚡ {project.aiProvider}
+                                    </span>
+                                )}
+                            </div>
 
                             {!isEditingContent && (
                                 <div className="flex gap-2">

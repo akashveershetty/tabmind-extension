@@ -99,7 +99,7 @@ export default function AISetupBanner() {
 
                     <div className="mt-3 flex items-center justify-between">
                         <p className="text-[10px] text-gray-400 italic">
-                            TabMind already works with cloud AI — this is optional for extra speed.
+                            Wren AI already works with cloud AI — this is optional for extra speed.
                         </p>
                         <button
                             onClick={handleDismiss}

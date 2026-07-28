@@ -108,7 +108,7 @@ export default function InsightsCard({ projects, onClearData }) {
                                 <MessageSquare className="w-4 h-4" />
                             </div>
                             <div>
-                                <h4 className="text-sm font-medium text-gray-900">Enjoying TabMind?</h4>
+                                <h4 className="text-sm font-medium text-gray-900">Enjoying Wren AI?</h4>
                                 <p className="text-xs text-gray-500">Help us improve with feedback</p>
                             </div>
                         </div>

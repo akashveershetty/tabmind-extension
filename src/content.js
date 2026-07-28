@@ -15,6 +15,179 @@ class TabMindContent {
 
     // Extract page metadata when script loads
     this.extractPageMetadata();
+
+    // Trigger intent capture toast on user opt-in or new active tab
+    this.checkAndShowIntentToast();
+  }
+
+  async checkAndShowIntentToast() {
+    // Only show on standard web pages, ignore iframe or non-http pages
+    if (!window.location.protocol.startsWith('http')) return;
+    // Don't duplicate toast if already present
+    if (document.getElementById('wren-intent-toast')) return;
+
+    // Prevent showing on page refresh / reloads in the same tab session
+    const sessionKey = `wren_intent_prompted_${window.location.href}`;
+    if (sessionStorage.getItem(sessionKey)) return;
+
+    // Check if the page has sufficient text/DOM content loaded
+    const hasEnoughContent = () => {
+      const text = document.body ? (document.body.innerText || '').trim() : '';
+      const contentElements = document.querySelectorAll('p, h1, h2, h3, article, section, main, table');
+      return text.length >= 100 || contentElements.length >= 2;
+    };
+
+    // If page is still loading or doesn't have enough content yet, wait briefly for load
+    if (!hasEnoughContent()) {
+      await new Promise(resolve => {
+        if (document.readyState === 'complete') {
+          setTimeout(resolve, 800);
+        } else {
+          window.addEventListener('load', () => setTimeout(resolve, 800), { once: true });
+        }
+      });
+      if (!hasEnoughContent()) return; // Skip if still empty or insufficient content
+    }
+
+    // Check with background if this tab/URL already has an intent assigned or was dismissed
+    try {
+      const response = await new Promise(resolve => {
+        chrome.runtime.sendMessage(
+          { action: 'CHECK_SHOULD_PROMPT_INTENT', url: window.location.href },
+          res => resolve(res || {})
+        );
+      });
+
+      if (response && response.shouldPrompt === false) {
+        sessionStorage.setItem(sessionKey, 'true');
+        return;
+      }
+    } catch (e) {
+      // Ignore background communication errors
+    }
+
+    // Mark as checked in sessionStorage so refreshing the tab won't show it again!
+    sessionStorage.setItem(sessionKey, 'true');
+
+    const toast = document.createElement('div');
+    toast.id = 'wren-intent-toast';
+    toast.style.cssText = `
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 2147483647;
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(99, 102, 241, 0.2);
+      border: 1px solid rgba(51, 65, 85, 0.8);
+      backdrop-filter: blur(12px);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      width: 290px;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      opacity: 0;
+      transform: translateY(-10px);
+    `;
+
+    toast.innerHTML = `
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; color: #06b6d4;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8z"/><path d="M12 6v6l4 2"/></svg>
+          Wren AI: Goal for this tab?
+        </div>
+        <button id="wren-toast-close" style="background: none; border: none; cursor: pointer; color: #64748b; font-size: 14px;">✕</button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px;">
+        <button class="wren-chip" data-intent="Debugging" style="background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(51,65,85,0.8); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; color: #f8fafc;">🐞 Debugging</button>
+        <button class="wren-chip" data-intent="Research" style="background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(51,65,85,0.8); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; color: #f8fafc;">🔍 Research</button>
+        <button class="wren-chip" data-intent="Shopping" style="background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(51,65,85,0.8); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; color: #f8fafc;">🛒 Shopping</button>
+        <button class="wren-chip" data-intent="Writing" style="background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(51,65,85,0.8); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; color: #f8fafc;">✍️ Writing</button>
+      </div>
+      <div style="display: flex; gap: 4px;">
+        <input type="text" id="wren-intent-input" placeholder="Or type goal..." style="flex: 1; background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-size: 11px; color: #f8fafc; outline: none;" />
+        <button id="wren-intent-submit" style="background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(99,102,241,0.3);">Save</button>
+      </div>
+    `;
+
+    document.body.appendChild(toast);
+
+    // Fade in
+    requestAnimationFrame(() => {
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateY(0)';
+    });
+
+    let autoDismissTimer = setTimeout(() => {
+      this.dismissToast(toast);
+    }, 4000);
+
+    const cancelTimer = () => {
+      if (autoDismissTimer) {
+        clearTimeout(autoDismissTimer);
+        autoDismissTimer = null;
+      }
+    };
+
+    toast.addEventListener('mouseenter', cancelTimer);
+
+    document.getElementById('wren-toast-close')?.addEventListener('click', () => {
+      cancelTimer();
+      this.dismissToast(toast);
+      try {
+        chrome.runtime.sendMessage({ action: 'DISMISS_TAB_INTENT', url: window.location.href });
+      } catch (e) {}
+    });
+
+    toast.querySelectorAll('.wren-chip').forEach(chip => {
+      chip.addEventListener('click', (e) => {
+        cancelTimer();
+        const intent = e.target.getAttribute('data-intent');
+        this.saveTabIntent(intent);
+        this.dismissToast(toast);
+      });
+    });
+
+    const submitBtn = document.getElementById('wren-intent-submit');
+    const inputEl = document.getElementById('wren-intent-input');
+
+    const handleCustomSubmit = () => {
+      cancelTimer();
+      const val = inputEl?.value?.trim();
+      if (val) {
+        this.saveTabIntent(val);
+      }
+      this.dismissToast(toast);
+    };
+
+    submitBtn?.addEventListener('click', handleCustomSubmit);
+    inputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleCustomSubmit();
+    });
+  }
+
+  saveTabIntent(intent) {
+    if (!intent) return;
+    try {
+      chrome.runtime.sendMessage({
+        action: 'ASSIGN_TAB_INTENT',
+        intent: intent,
+        url: window.location.href,
+        title: document.title
+      });
+    } catch (e) {
+      console.warn('[Wren AI] Failed to send tab intent:', e);
+    }
+  }
+
+  dismissToast(toast) {
+    if (!toast) return;
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(10px)';
+    setTimeout(() => {
+      toast.remove();
+    }, 300);
   }
 
   async handleMessage(request, sender, sendResponse) {

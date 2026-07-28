@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "TabMind - AI Tab Organizer",
-  "version": "1.0.0",
-  "description": "AI-powered tab organization with mind-map interface for smart categorization and tagging",
+  "name": "Wren AI — Intent Tab Manager",
+  "version": "1.1.0",
+  "description": "Context recovery engine for Chrome. Groups tabs by active task intent using on-device AI or private API keys.",
   "permissions": [
     "tabs",
     "storage",
@@ -12,13 +12,15 @@
   "host_permissions": [
     "http://*/*",
     "https://*/*",
-    "https://api.openai.com/*"
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "service_worker": "dist/background.js"
   },
   "action": {
-    "default_title": "TabMind - Organize Your Tabs",
+    "default_title": "Wren AI — Intent Tab Manager",
     "default_popup": "dist/popup.html"
   },
   "side_panel": {
