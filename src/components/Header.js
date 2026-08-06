@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Rocket, Settings, Zap, Cloud } from 'lucide-react';
+import { Rocket, Settings, Zap, Cloud, Sun, Moon, User } from 'lucide-react';
 import { WrenMark } from './WrenMark';
 import ProviderFactory from '../services/ai/providers/ProviderFactory';
 
-const Header = ({ onAnalyzeTabs, onSettings }) => {
-  const [modelBadge, setModelBadge] = useState({ isLocal: true, name: 'Gemma 2 2B' });
+const Header = ({ onAnalyzeTabs, onSettings, theme = 'dark', onToggleTheme, userEmail, onOpenAuthModal }) => {
+  const [modelBadge, setModelBadge] = useState({ isLocal: true, name: 'Gemma 2B' });
 
   useEffect(() => {
     (async () => {
@@ -14,7 +14,7 @@ const Header = ({ onAnalyzeTabs, onSettings }) => {
           const isLocal = provider.name.toLowerCase().includes('webgpu') || provider.name.toLowerCase().includes('local');
           setModelBadge({
             isLocal,
-            name: isLocal ? 'Gemma 2 2B' : provider.name.replace(/Provider|API|Cloud/g, '').trim() || 'Cloud AI'
+            name: isLocal ? 'Gemma 2B' : provider.name.replace(/Provider|API|Cloud/g, '').trim() || 'Cloud AI'
           });
         }
       } catch (e) {}
@@ -22,46 +22,56 @@ const Header = ({ onAnalyzeTabs, onSettings }) => {
   }, []);
 
   return (
-    <div className="bg-slate-900 border-b border-slate-800 px-4 py-3 sticky top-0 z-10 text-slate-100 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
+    <div className="bg-[var(--bg-main)] border-b border-[var(--border-main)] px-3 py-2.5 sticky top-0 z-10 text-[var(--text-main)] shadow-sm transition-colors duration-200 select-none">
+      <div className="flex items-center justify-between gap-1.5 w-full">
         {/* Brand & Model Badge */}
-        <div className="flex items-center gap-2 min-w-0">
-          <WrenMark size={22} id="hdr-logo" />
-          <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-sm font-bold text-slate-100 tracking-tight leading-none">Wren AI</h1>
-              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded flex items-center gap-1 font-medium"
-                style={{
-                  background: modelBadge.isLocal ? 'rgba(6,182,212,0.12)' : 'rgba(99,102,241,0.12)',
-                  color: modelBadge.isLocal ? '#06B6D4' : '#6366F1',
-                  border: `1px solid ${modelBadge.isLocal ? 'rgba(6,182,212,0.25)' : 'rgba(99,102,241,0.25)'}`
-                }}>
-                {modelBadge.isLocal ? <Zap className="w-2.5 h-2.5" /> : <Cloud className="w-2.5 h-2.5" />}
-                {modelBadge.name}
-              </span>
-            </div>
-            <span className="text-[9px] font-bold text-cyan-400 uppercase tracking-widest mt-0.5">INTENT ENGINE</span>
-          </div>
+        <div className="flex items-center gap-1.5 min-w-0 flex-shrink-0">
+          <WrenMark size={32} id="hdr-logo" className="flex-shrink-0" />
+          <h1 className="text-sm font-bold tracking-tight leading-none text-[var(--text-main)] whitespace-nowrap">
+            Wren AI
+          </h1>
+          <span
+            className="text-[9px] font-mono px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 font-medium whitespace-nowrap flex-shrink-0 leading-none"
+            style={{
+              background: modelBadge.isLocal ? 'rgba(6,182,212,0.14)' : 'rgba(99,102,241,0.14)',
+              color: modelBadge.isLocal ? 'var(--accent-cyan)' : 'var(--accent-indigo)',
+              border: `1px solid ${modelBadge.isLocal ? 'rgba(6,182,212,0.3)' : 'rgba(99,102,241,0.3)'}`
+            }}
+          >
+            {modelBadge.isLocal ? <Zap className="w-2.5 h-2.5" /> : <Cloud className="w-2.5 h-2.5" />}
+            <span>{modelBadge.name}</span>
+          </span>
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-1.5 flex-shrink-0">
+        <div className="flex items-center gap-1 flex-shrink-0">
+
+          {onToggleTheme && (
+            <button
+              onClick={onToggleTheme}
+              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-surface-hover)] rounded-xl transition-all flex-shrink-0"
+              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
+            </button>
+          )}
+
           {onSettings && (
             <button
               onClick={onSettings}
-              className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-all"
+              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-surface-hover)] rounded-xl transition-all flex-shrink-0"
               title="Settings"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-3.5 h-3.5" />
             </button>
           )}
 
           <button
             onClick={onAnalyzeTabs}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white rounded-lg text-xs font-semibold shadow-md active:scale-95 transition-all whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm active:scale-95 transition-all whitespace-nowrap flex-shrink-0"
             title="Re-analyze Tabs"
           >
-            <Rocket className="w-3.5 h-3.5" />
+            <Rocket className="w-3 h-3" />
             <span>Re-analyze</span>
           </button>
         </div>

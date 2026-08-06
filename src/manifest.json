@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
-    "name": "Wren AI — Intent Tab Manager",
-    "version": "1.1.0",
+    "name": "Wren AI — AI Tab & Session Manager",
+    "version": "1.1.1",
     "description": "Context recovery engine for Chrome. Groups tabs by active task intent using on-device AI or private API keys.",
     "content_security_policy": {
         "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
@@ -13,8 +13,6 @@
         "sidePanel"
     ],
     "host_permissions": [
-        "http://*/*",
-        "https://*/*",
         "https://api.openai.com/*",
         "https://api.anthropic.com/*",
         "https://generativelanguage.googleapis.com/*"
@@ -23,7 +21,7 @@
         "service_worker": "background.js"
     },
     "action": {
-        "default_title": "Wren AI — Intent Tab Manager",
+        "default_title": "Wren AI — AI Tab & Session Manager",
         "default_popup": "popup.html",
         "default_icon": {
             "16": "icons/icon16.png",
@@ -35,16 +33,6 @@
     "side_panel": {
         "default_path": "sidepanel.html"
     },
-    "content_scripts": [
-        {
-            "matches": [
-                "<all_urls>"
-            ],
-            "js": [
-                "content.js"
-            ]
-        }
-    ],
     "web_accessible_resources": [
         {
             "resources": [

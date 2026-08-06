@@ -186,9 +186,6 @@ const MockProjectList = ({ projects, onSelectProject, openTabUrls }) => {
                     />
                 ))}
             </div>
-            <div className="mt-8">
-                <InsightsCard projects={projects} onClearData={() => { }} />
-            </div>
         </div>
     );
 }

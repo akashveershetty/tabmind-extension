@@ -19,7 +19,9 @@ import analytics from '../services/analyticsService';
 // Local AI
 import localLLMService from '../services/localLLMService';
 import ModelDownload from './ModelDownload';
-import ProviderFactory from '../services/ai/providers/ProviderFactory';
+import PinNudgeBanner from './PinNudgeBanner';
+import SettingsMenu from './SettingsMenu';
+import AuthModal from './AuthModal';
 
 const App = () => {
   const [activeProject, setActiveProject] = useState(null);
@@ -36,6 +38,64 @@ const App = () => {
   const [isMergeMode, setIsMergeMode] = useState(false);
   const [selectedProjectIds, setSelectedProjectIds] = useState([]);
 
+  // Settings, Theme & User Auth state
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [userEmail, setUserEmail] = useState('');
+  const [isVerified, setIsVerified] = useState(false);
+  const [theme, setTheme] = useState('dark');
+
+  useEffect(() => {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.get(['app_theme', 'user_email', 'user_verified'], (res) => {
+        if (res.app_theme) setTheme(res.app_theme);
+        if (res.user_email) setUserEmail(res.user_email);
+        const verified = Boolean(res.user_verified);
+        setIsVerified(verified);
+
+        // First-time usage UI: Prompt user sign-up if unverified
+        if (!res.user_email || !verified) {
+          setShowAuthModal(true);
+        }
+      });
+    }
+    // Track app open session for DAU/MAU analytics retention
+    analytics.track('app_open');
+  }, []);
+
+  const handleSaveUserEmail = async (email, magicKey = '') => {
+    setUserEmail(email);
+    setIsVerified(true);
+    analytics.track('user_registered', { email_domain: email.includes('@') ? email.split('@')[1] : 'unknown' });
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      await chrome.storage.local.set({
+        user_email: email,
+        user_verified: true,
+        user_magic_key: magicKey,
+        verified_at: Date.now()
+      });
+    }
+  };
+
+  const handleSignOut = async () => {
+    setUserEmail('');
+    setIsVerified(false);
+    analytics.track('user_signed_out');
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      await chrome.storage.local.remove(['user_email', 'user_verified', 'user_magic_key']);
+    }
+    setShowAuthModal(true);
+  };
+
+  const handleToggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    analytics.track('toggle_theme', { theme: nextTheme });
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ app_theme: nextTheme });
+    }
+  };
+
   // Hooks
   const { captureTabs, tabs, saveTabs, loadTabs } = useTabManagement();
   const { categorizeTabs, categorizedTabs, progress } = useTabCategorization();
@@ -44,6 +104,25 @@ const App = () => {
 
   const [openTabUrls, setOpenTabUrls] = useState(new Set());
   const [projectListKey, setProjectListKey] = useState(0);
+  const [projectCounts, setProjectCounts] = useState({ groupCount: 0, tabCount: 0 });
+
+  const updateProjectCounts = async () => {
+    try {
+      const loadedParams = await projectService.getProjects();
+      const validProjects = (loadedParams || []).filter(p => p.tabs && p.tabs.length > 0);
+      const totalSavedTabs = validProjects.reduce((sum, p) => sum + p.tabs.length, 0);
+      setProjectCounts({
+        groupCount: validProjects.length,
+        tabCount: totalSavedTabs
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    updateProjectCounts();
+  }, [projectListKey, activeProject]);
 
   const handleAnalyzeTabsRef = useRef();
 
@@ -174,6 +253,7 @@ const App = () => {
     }
 
     console.log('[App] Starting V2 analysis...');
+    analytics.track('click_reanalyze', { provider: isCloudProvider ? activeProvider.constructor.name : 'local_gemma' });
     setIsLoading(true);
 
     try {
@@ -230,10 +310,9 @@ const App = () => {
   };
   handleAnalyzeTabsRef.current = handleAnalyzeTabs;
 
-
-
   const handleResumeSession = async (project) => {
     if (!project || !project.tabs) return;
+    analytics.track('restore_session', { tab_count: project.tabs.length, project_title: project.title });
     setIsLoading(true);
     try {
       for (const tab of project.tabs) {
@@ -348,7 +427,7 @@ const App = () => {
 
   return (
     <ErrorBoundary>
-      <div className="h-full flex flex-col bg-gray-50 min-h-screen">
+      <div className="h-full flex flex-col min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] transition-colors duration-200" data-theme={theme}>
         <Toaster position="top-center" closeButton />
 
         {/* Local AI Download Modal (full-screen overlay) */}
@@ -369,12 +448,49 @@ const App = () => {
           </div>
         )}
 
+        {/* Settings Modal (full-screen overlay) */}
+        {showSettingsModal && (
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '24px', paddingLeft: '16px', paddingRight: '16px', overflowY: 'auto' }}
+            onClick={(e) => e.target === e.currentTarget && setShowSettingsModal(false)}
+          >
+            <div style={{ width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto', marginBottom: '24px' }}>
+              <SettingsMenu
+                onClose={() => setShowSettingsModal(false)}
+                onClearData={handleClearData}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+                userEmail={userEmail}
+                isVerified={isVerified}
+                onOpenAuthModal={() => setShowAuthModal(true)}
+                onSignOut={handleSignOut}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Auth Modal */}
+        <AuthModal
+          isOpen={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          onSaveEmail={handleSaveUserEmail}
+          initialEmail={userEmail}
+          isFirstTime={!isVerified}
+        />
+
         {/* Header */}
         {!activeProject && (
-          <Header
-            onAnalyzeTabs={handleAnalyzeTabs}
-            onSettings={() => setShowSettingsModal(prev => !prev)}
-          />
+          <>
+            <Header
+              onAnalyzeTabs={handleAnalyzeTabs}
+              onSettings={() => setShowSettingsModal(prev => !prev)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              userEmail={userEmail}
+              onOpenAuthModal={() => setShowAuthModal(true)}
+            />
+            <PinNudgeBanner />
+          </>
         )}
 
         {isLoading ? (
@@ -390,8 +506,13 @@ const App = () => {
                   setCurrentView(view);
                   analytics.track('view_toggle', { view });
                 }}
-                groupCount={projectListKey || 0}
-                tabCount={tabs?.length || 0}
+                groupCount={projectCounts.groupCount}
+                tabCount={projectCounts.tabCount}
+                isMergeMode={isMergeMode}
+                onToggleMergeMode={() => {
+                  setIsMergeMode(!isMergeMode);
+                  setSelectedProjectIds([]);
+                }}
               />
             )}
 
@@ -433,6 +554,7 @@ const App = () => {
                     onClearData={handleClearData}
                     openTabUrls={openTabUrls}
                     onAnalyzeTabs={handleAnalyzeTabs}
+                    onProjectsLoaded={setProjectCounts}
                   />
                 ) : (
                   <AllTabsView openTabUrls={openTabUrls} />

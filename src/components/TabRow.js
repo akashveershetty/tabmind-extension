@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ExternalLink, Check, X } from 'lucide-react';
+import { ExternalLink, Check, X, Pencil } from 'lucide-react';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 
@@ -35,7 +35,6 @@ export default function TabRow({ tab, selected, onToggleSelect, onCategoryChange
         setIsEditingCategory(false);
     };
 
-    // Format date: "Feb 12, 10:30 AM"
     const formatDate = (timestamp) => {
         if (!timestamp) return '-';
         return new Date(timestamp).toLocaleString([], {
@@ -47,14 +46,14 @@ export default function TabRow({ tab, selected, onToggleSelect, onCategoryChange
     };
 
     return (
-        <div className={`group grid grid-cols-[24px_minmax(100px,1fr)_100px_24px] items-center gap-2 p-2 border-b border-gray-100 hover:bg-gray-50 transition-colors ${selected ? 'bg-blue-50/50' : ''}`}>
+        <div className={`group grid grid-cols-[24px_minmax(100px,1fr)_100px_24px] items-center gap-2 p-2 border-b border-[var(--border-main)] hover:bg-[var(--bg-surface-hover)] transition-colors ${selected ? 'bg-indigo-500/10' : ''}`}>
             {/* Selection */}
             <div className="flex justify-center">
                 <input
                     type="checkbox"
                     checked={selected}
                     onChange={() => onToggleSelect(tab.id)}
-                    className="w-3.5 h-3.5 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
+                    className="w-3.5 h-3.5 text-indigo-600 rounded border-[var(--border-main)] focus:ring-indigo-500 cursor-pointer"
                 />
             </div>
 
@@ -65,20 +64,21 @@ export default function TabRow({ tab, selected, onToggleSelect, onCategoryChange
                         href={tab.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-medium text-gray-900 hover:text-blue-600 truncate text-sm block"
+                        className="font-semibold text-[var(--text-main)] hover:text-indigo-400 truncate text-xs block transition-colors"
                         title={tab.title}
                     >
                         {tab.title}
                     </a>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium border flex-shrink-0 ${isActive
-                        ? 'bg-green-50 text-green-700 border-green-200'
-                        : 'bg-gray-50 text-gray-500 border-gray-200'
-                        }`}>
+                    <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded flex-shrink-0 ${
+                        isActive
+                            ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20'
+                            : 'bg-[var(--bg-card-quote)] text-[var(--text-subtle)] border border-[var(--border-subtle)]'
+                    }`}>
                         {isActive ? 'Active' : 'Saved'}
                     </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                    <span className="truncate max-w-[120px] text-gray-500">
+                <div className="flex items-center gap-2 text-[10px] text-[var(--text-subtle)] mt-0.5 font-mono">
+                    <span className="truncate max-w-[120px]">
                         {new URL(tab.url).hostname.replace('www.', '')}
                     </span>
                     <span>•</span>
@@ -97,22 +97,20 @@ export default function TabRow({ tab, selected, onToggleSelect, onCategoryChange
                             onChange={(e) => setCategoryInput(e.target.value)}
                             onKeyDown={handleKeyDown}
                             onBlur={submitCategoryChange}
-                            className="w-full px-2 py-1 text-xs border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-200"
+                            className="w-full px-2 py-1 text-xs border border-[var(--border-main)] bg-[var(--bg-card-quote)] text-[var(--text-main)] rounded focus:outline-none focus:border-indigo-500"
                         />
                     </div>
                 ) : (
                     <div
-                        className="flex items-center gap-1 group/cat cursor-pointer py-1 px-1.5 -ml-1.5 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-gray-200 transition-all truncate"
+                        className="flex items-center gap-1 group/cat cursor-pointer py-1 px-1.5 -ml-1.5 rounded hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-main)] transition-all truncate"
                         onClick={() => setIsEditingCategory(true)}
                         title="Click to edit category"
                     >
-                        <span className="text-xs text-gray-600 font-medium truncate">
+                        <span className="text-xs text-[var(--text-muted)] font-medium truncate">
                             {tab.projectTitle || 'Uncategorized'}
                         </span>
-                        <div className="opacity-0 group-hover/cat:opacity-100 text-gray-400 flex-shrink-0">
-                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
+                        <div className="opacity-0 group-hover/cat:opacity-100 text-[var(--text-subtle)] flex-shrink-0">
+                            <Pencil className="w-3 h-3" />
                         </div>
                     </div>
                 )}
@@ -120,15 +118,13 @@ export default function TabRow({ tab, selected, onToggleSelect, onCategoryChange
 
             {/* Open Action */}
             <div className="flex justify-end">
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 text-gray-400 hover:text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity"
+                <button
+                    className="p-1 text-[var(--text-subtle)] hover:text-indigo-400 opacity-0 group-hover:opacity-100 transition-all rounded hover:bg-[var(--bg-surface-hover)]"
                     onClick={() => window.open(tab.url, '_blank')}
                     title="Open in new tab"
                 >
-                    <ExternalLink className="w-3 h-3" />
-                </Button>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                </button>
             </div>
         </div>
     );

@@ -71,6 +71,18 @@ To achieve "Privacy + Speed," TabMind uses a 4-stage decision waterfall:
     *   *Trigger*: API Timeout (>5s) or Rate Limit (429).
     *   *Action*: Degrade gracefully to domain-based grouping so the user is never blocked.
 
+### 🎯 Confidence Score (% Sure) Calculation
+Each group card displays a calculated confidence score (e.g. `94% sure`, `88% sure`) evaluating the quality and cohesion of the tab group:
+
+1. **AI Inference Confidence**: When processed via LLMs (Local WebGPU Gemma 2B, OpenAI, Claude, Gemini), models return confidence probabilities ($0.0 - 1.0$) based on intent clarity.
+2. **Vector Embedding Cosine Similarity**: For embedding-based clustering (`embeddingEngine.js`), scores represent cosine similarity between tab vectors.
+3. **Pattern Detector Structural Score**: Heuristic grouping (`patternDetector.js`) aggregates weighted signals:
+   - **Domain Cohesion (+30%)**: Tabs sharing identical or related hostnames.
+   - **Title Term Overlap (+40%)**: Shared keywords across tab titles.
+   - **Temporal Clustering (+30%)**: Tabs opened within close temporal windows ($\le 15$ min).
+   - **Search Query Origin (+20%)**: Tabs originating from a common search session.
+4. **Dynamic Fallback**: If an explicit confidence probability is unavailable, `ProjectCard.js` dynamically computes domain cohesion and topic similarity across all tabs in the card to output a real, non-static percentage.
+
 ---
 
 ## 📄 Technical Details
@@ -81,7 +93,7 @@ To achieve "Privacy + Speed," TabMind uses a 4-stage decision waterfall:
 *   **Build System**: Webpack 5 with hot-reloading support.
 
 ## 🤝 Contributing
-Contributions are welcome! This project is a demonstration of **AI Product Engineering**—balancing user needs, technical constraints, and business logic.
+Contributions are welcome! This project demonstrates **AI Product Engineering**—balancing user needs, technical constraints, and business logic.
 
 1.  Fork the repo.
 2.  Create a feature branch (`git checkout -b feature/amazing-feature`).
@@ -91,7 +103,7 @@ Contributions are welcome! This project is a demonstration of **AI Product Engin
 ---
 
 ## 🙏 Credits
-Built by **[Akash Veershetty]** as a portfolio piece for AI Product Leadership.
+Built by **[Akash Veershetty]** with unyielding heavy lifting from Gemini 3 Pro, Gemini 3 flash, and Claude Opus 4.6 
 *   Icons by [Lucide](https://lucide.dev/)
 *   LLM Power by [Google DeepMind](https://deepmind.google/technologies/gemini/)
 

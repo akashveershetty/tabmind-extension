@@ -18,6 +18,7 @@ class TabMindBackground {
     chrome.runtime.onInstalled.addListener((details) => {
       if (details.reason === 'install') {
         AnalyticsService.track('app_install', { version: chrome.runtime.getManifest().version });
+        chrome.tabs.create({ url: 'welcome.html' }).catch(err => console.warn('Failed to open welcome tab:', err));
       } else if (details.reason === 'update') {
         AnalyticsService.track('app_update', {
           version: chrome.runtime.getManifest().version,
@@ -52,7 +53,9 @@ class TabMindBackground {
 
     // Listen for tab removal
     chrome.tabs.onRemoved.addListener((tabId) => {
-      this.removeTabData(tabId);
+      if (typeof this.removeTabData === 'function') {
+        this.removeTabData(tabId).catch(err => console.warn('[Wren AI] Error handling tab removal:', err));
+      }
     });
   }
 
@@ -71,6 +74,7 @@ class TabMindBackground {
 
         case 'ASSIGN_TAB_INTENT':
           await this.assignTabIntent(request.intent, request.url, request.title);
+          AnalyticsService.track('toast_intent_saved', { intent: request.intent });
           sendResponse({ success: true });
           break;
 
@@ -82,7 +86,11 @@ class TabMindBackground {
             const url = request.url;
             const hasIntent = intents.some(i => i.url === url);
             const isDismissed = dismissed.includes(url);
-            sendResponse({ success: true, shouldPrompt: !hasIntent && !isDismissed });
+            const shouldPrompt = !hasIntent && !isDismissed;
+            if (shouldPrompt) {
+              AnalyticsService.track('toast_shown');
+            }
+            sendResponse({ success: true, shouldPrompt });
           } catch (e) {
             sendResponse({ success: true, shouldPrompt: true });
           }
@@ -96,6 +104,7 @@ class TabMindBackground {
               dismissed.push(request.url);
               await chrome.storage.local.set({ dismissed_intents: dismissed });
             }
+            AnalyticsService.track('toast_dismissed');
             sendResponse({ success: true });
           } catch (e) {
             sendResponse({ success: false });
@@ -379,6 +388,16 @@ class TabMindBackground {
       existingTab.url = tab.url;
       existingTab.lastAccessed = Date.now();
       await this.storage.updateTab(existingTab);
+    }
+  }
+
+  async removeTabData(tabId) {
+    try {
+      if (this.storage && typeof this.storage.deleteTab === 'function') {
+        await this.storage.deleteTab(tabId);
+      }
+    } catch (err) {
+      console.warn('[Wren AI] Error removing tab data for tabId:', tabId, err);
     }
   }
 
